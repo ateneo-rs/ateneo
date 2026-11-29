@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ateneo_core::config::{self, DatabaseConfig, DatabaseParts, NewConfig};
 use ateneo_core::db::detect::{self, Address};
-use ateneo_core::db::{self, Incompatible};
+use ateneo_core::db::{self, ConnectProblem, Incompatible};
 use ateneo_core::install::{self, DatabaseSource, Install};
 use ateneo_core::settings;
 use sqlx::PgPool;
@@ -188,23 +188,7 @@ async fn connect() -> Result<(PgPool, Database), Exit> {
     }
 
     let candidates = detect::candidates(env_var, docker);
-    let mut server = match detect::detect(&candidates, PROBE_TIMEOUT) {
-        Some(address) => {
-            cliclack::log::success(tr(
-                "init-db-detected",
-                &[
-                    ("host", address.host.clone()),
-                    ("port", address.port.to_string()),
-                ],
-            ))
-            .or_cancel()?;
-            Some(address)
-        }
-        None => {
-            cliclack::log::warning(t("init-db-not-found")).or_cancel()?;
-            None
-        }
-    };
+    let mut server = ask_server(&detect::detect(&candidates, PROBE_TIMEOUT))?;
 
     let mut previous: Option<DatabaseParts> = None;
     loop {
@@ -212,27 +196,139 @@ async fn connect() -> Result<(PgPool, Database), Exit> {
             Some(address) => address,
             None => ask_address()?,
         };
-        let parts = ask_credentials(&address, previous.as_ref())?;
+        let mut parts = ask_credentials(&address, previous.as_ref())?;
+        let previous_database = previous.as_ref().map(|parts| parts.database.clone());
+        parts.database = match list_databases(&parts).await? {
+            Listing::Names(names) => ask_database(names, previous_database.as_deref())?,
+            Listing::Unavailable => type_database(previous_database.as_deref())?,
+            Listing::Failed => {
+                parts.database = previous_database.unwrap_or_default();
+                server = after_failure(address)?;
+                previous = Some(parts);
+                continue;
+            }
+        };
         let url = parts.to_url();
         if let Some(pool) = try_connect(&url).await {
             return Ok((pool, Database::Typed(url)));
         }
-
-        let next = cliclack::select(t("init-db-failed-next"))
-            .item(AfterFailure::Retry, t("init-db-retry"), "")
-            .item(AfterFailure::OtherServer, t("init-db-other-server"), "")
-            .interact()
-            .or_cancel()?;
-        server = match next {
-            AfterFailure::Retry => Some(address),
-            AfterFailure::OtherServer => None,
-        };
+        server = after_failure(address)?;
         previous = Some(parts);
     }
 }
 
+fn after_failure(address: Address) -> Result<Option<Address>, Exit> {
+    let next = cliclack::select(t("init-db-failed-next"))
+        .item(AfterFailure::Retry, t("init-db-retry"), "")
+        .item(AfterFailure::OtherServer, t("init-db-other-server"), "")
+        .interact()
+        .or_cancel()?;
+    Ok(match next {
+        AfterFailure::Retry => Some(address),
+        AfterFailure::OtherServer => None,
+    })
+}
+
+fn server_choices(detected: &[Address]) -> Vec<Choice<Address>> {
+    detected
+        .iter()
+        .map(|address| Choice {
+            value: address.clone(),
+            label: format!("{}:{}", address.host, address.port),
+            hint: t("hint-detected"),
+        })
+        .collect()
+}
+
+fn ask_server(detected: &[Address]) -> Result<Option<Address>, Exit> {
+    if detected.is_empty() {
+        cliclack::log::warning(t("init-db-not-found")).or_cancel()?;
+        return Ok(None);
+    }
+    prompt::choose_or(
+        &t("init-db-server"),
+        server_choices(detected),
+        &t("init-db-other-server"),
+    )
+}
+
+enum Listing {
+    Names(Vec<String>),
+    Unavailable,
+    Failed,
+}
+
+fn stops_listing(problem: Option<ConnectProblem>) -> bool {
+    matches!(
+        problem,
+        Some(ConnectProblem::BadCredentials | ConnectProblem::NoServer | ConnectProblem::Timeout)
+    )
+}
+
+async fn list_databases(parts: &DatabaseParts) -> Result<Listing, Exit> {
+    let maintenance = DatabaseParts {
+        database: detect::maintenance_database(env_var),
+        ..parts.clone()
+    };
+    let spinner = cliclack::spinner();
+    spinner.start(t("init-db-checking"));
+    match db::list_databases(&maintenance).await {
+        Ok(names) if names.is_empty() => {
+            spinner.stop(t("init-db-credentials-ok"));
+            Ok(Listing::Unavailable)
+        }
+        Ok(names) => {
+            spinner.stop(t("init-db-credentials-ok"));
+            Ok(Listing::Names(names))
+        }
+        Err(err) if stops_listing(err.problem()) => {
+            spinner.error(db_error(&err));
+            Ok(Listing::Failed)
+        }
+        Err(_) => {
+            spinner.clear();
+            cliclack::log::warning(t("init-db-list-unavailable")).or_cancel()?;
+            Ok(Listing::Unavailable)
+        }
+    }
+}
+
+fn database_choices(names: Vec<String>) -> Vec<Choice<String>> {
+    detect::database_choices(names)
+        .into_iter()
+        .map(|name| Choice {
+            value: name.clone(),
+            label: name,
+            hint: String::new(),
+        })
+        .collect()
+}
+
+fn ask_database(names: Vec<String>, previous: Option<&str>) -> Result<String, Exit> {
+    match prompt::choose_or(
+        &t("init-db-name"),
+        database_choices(names),
+        &t("init-db-other-name"),
+    )? {
+        Some(name) => Ok(name),
+        None => type_database(previous),
+    }
+}
+
+fn type_database(previous: Option<&str>) -> Result<String, Exit> {
+    let suggested = previous
+        .filter(|name| !name.is_empty())
+        .unwrap_or(detect::SUGGESTED_NAME);
+    prompt::text(
+        &t("init-db-name"),
+        &t("init-db-name-example"),
+        Some(suggested),
+        |value| config::validate_name("database.name", value).map_err(|err| config_error(&err)),
+    )
+}
+
 fn ask_address() -> Result<Address, Exit> {
-    let suggested = detect::suggested_address(env_var);
+    let suggested = detect::default_address();
     let host = prompt::text(
         &t("init-db-host"),
         &t("init-db-host-example"),
@@ -259,15 +355,6 @@ fn ask_credentials(
     address: &Address,
     previous: Option<&DatabaseParts>,
 ) -> Result<DatabaseParts, Exit> {
-    let suggested_database = previous
-        .map(|parts| parts.database.clone())
-        .unwrap_or_else(|| detect::suggested_database(env_var));
-    let database = prompt::text(
-        &t("init-db-name"),
-        &t("init-db-name-example"),
-        Some(&suggested_database),
-        |value| config::validate_name("database.name", value).map_err(|err| config_error(&err)),
-    )?;
     let suggested_user = previous
         .map(|parts| parts.user.clone())
         .unwrap_or_else(|| detect::suggested_user(env_var));
@@ -283,7 +370,7 @@ fn ask_credentials(
         port: address.port,
         user,
         password,
-        database,
+        database: String::new(),
     })
 }
 
@@ -534,6 +621,55 @@ mod tests {
         assert!(message.contains("public.tabla5"));
         assert!(!message.contains("public.tabla6"));
         assert!(message.contains("3"));
+    }
+
+    #[test]
+    fn detected_servers_are_listed_with_a_hint_outside_the_value() {
+        let detected = vec![
+            Address::new("db.ejemplo.edu", 6543),
+            Address::new("localhost", 5432),
+        ];
+
+        let choices = server_choices(&detected);
+
+        assert_eq!(choices.len(), 2);
+        assert_eq!(choices[0].value, detected[0]);
+        assert_eq!(choices[0].label, "db.ejemplo.edu:6543");
+        assert_eq!(choices[1].label, "localhost:5432");
+        assert!(
+            choices
+                .iter()
+                .all(|choice| choice.hint == t("hint-detected"))
+        );
+        assert!(!choices[0].label.contains(&choices[0].hint));
+    }
+
+    #[test]
+    fn ateneo_database_comes_first() {
+        let names = vec!["biblioteca".into(), "ateneo".into(), "postgres".into()];
+
+        let choices = database_choices(names);
+
+        let labels: Vec<&str> = choices.iter().map(|choice| choice.label.as_str()).collect();
+        assert_eq!(labels, ["ateneo", "biblioteca", "postgres"]);
+        assert!(choices.iter().all(|choice| choice.hint.is_empty()));
+    }
+
+    #[test]
+    fn credential_and_server_errors_stop_before_asking_the_database() {
+        assert!(stops_listing(Some(ConnectProblem::BadCredentials)));
+        assert!(stops_listing(Some(ConnectProblem::NoServer)));
+        assert!(stops_listing(Some(ConnectProblem::Timeout)));
+        assert!(!stops_listing(Some(ConnectProblem::DatabaseMissing)));
+        assert!(!stops_listing(Some(ConnectProblem::Other)));
+        assert!(!stops_listing(None));
+    }
+
+    #[test]
+    fn database_select_ends_with_write_another() {
+        assert_eq!(t("init-db-other-name"), "Escribir otra");
+        assert_eq!(t("init-db-other-server"), "Usar otro servidor");
+        assert_eq!(t("init-db-server"), "Servidor PostgreSQL");
     }
 
     #[test]

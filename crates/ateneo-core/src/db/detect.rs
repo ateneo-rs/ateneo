@@ -15,6 +15,7 @@ pub const ENV_PGUSER: &str = "PGUSER";
 pub const LOCAL_HOST: &str = "localhost";
 pub const DOCKER_HOSTS: &[&str] = &["postgres", "db"];
 pub const SUGGESTED_NAME: &str = "ateneo";
+pub const MAINTENANCE_DATABASE: &str = "postgres";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Address {
@@ -43,11 +44,11 @@ fn env_host(env: &impl Fn(&str) -> Option<String>) -> Option<String> {
         .filter(|host| !host.is_empty() && !host.starts_with('/') && !host.contains(','))
 }
 
-fn env_name(env: &impl Fn(&str) -> Option<String>, var: &str) -> String {
+fn env_name(env: &impl Fn(&str) -> Option<String>, var: &str, fallback: &str) -> String {
     env(var)
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| SUGGESTED_NAME.to_string())
+        .unwrap_or_else(|| fallback.to_string())
 }
 
 pub fn candidates(env: impl Fn(&str) -> Option<String>, docker: bool) -> Vec<Address> {
@@ -72,24 +73,30 @@ pub fn candidates(env: impl Fn(&str) -> Option<String>, docker: bool) -> Vec<Add
     unique
 }
 
-pub fn detect(candidates: &[Address], timeout: Duration) -> Option<Address> {
+pub fn detect(candidates: &[Address], timeout: Duration) -> Vec<Address> {
     candidates
         .iter()
-        .find(|address| is_listening(&address.host, address.port, timeout))
+        .filter(|address| is_listening(&address.host, address.port, timeout))
         .cloned()
+        .collect()
 }
 
-pub fn suggested_address(env: impl Fn(&str) -> Option<String>) -> Address {
-    Address {
-        host: env_host(&env).unwrap_or_else(|| LOCAL_HOST.to_string()),
-        port: env_port(&env).unwrap_or(DEFAULT_DATABASE_PORT),
-    }
+pub fn default_address() -> Address {
+    Address::new(LOCAL_HOST, DEFAULT_DATABASE_PORT)
 }
 
-pub fn suggested_database(env: impl Fn(&str) -> Option<String>) -> String {
-    env_name(&env, ENV_PGDATABASE)
+pub fn maintenance_database(env: impl Fn(&str) -> Option<String>) -> String {
+    env_name(&env, ENV_PGDATABASE, MAINTENANCE_DATABASE)
 }
 
 pub fn suggested_user(env: impl Fn(&str) -> Option<String>) -> String {
-    env_name(&env, ENV_PGUSER)
+    env_name(&env, ENV_PGUSER, SUGGESTED_NAME)
+}
+
+pub fn database_choices(mut names: Vec<String>) -> Vec<String> {
+    if let Some(index) = names.iter().position(|name| name == SUGGESTED_NAME) {
+        let name = names.remove(index);
+        names.insert(0, name);
+    }
+    names
 }

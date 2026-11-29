@@ -13,7 +13,7 @@ use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgPool, PgPoolOptions};
 use sqlx::{ConnectOptions, Connection};
 
-use crate::config::DatabaseConfig;
+use crate::config::{DatabaseConfig, DatabaseParts};
 
 pub use inspect::{Incompatible, Inspection, MIN_SERVER_MAJOR, MIN_SERVER_VERSION, inspect};
 pub use status::{AppliedMigration, PendingMigration, Status, status};
@@ -67,17 +67,22 @@ pub fn connect_problem(err: &sqlx::Error) -> ConnectProblem {
     }
 }
 
-pub async fn connect(config: &DatabaseConfig) -> Result<PgPool, DbError> {
-    let options: PgConnectOptions = config.url.parse().map_err(DbError::Connect)?;
-    let options = options.disable_statement_logging();
+fn options(url: &str) -> Result<PgConnectOptions, DbError> {
+    let options: PgConnectOptions = url.parse().map_err(DbError::Connect)?;
+    Ok(options.disable_statement_logging())
+}
 
-    match tokio::time::timeout(ACQUIRE_TIMEOUT, PgConnection::connect_with(&options)).await {
-        Err(_) => return Err(DbError::ConnectTimeout),
-        Ok(Err(err)) => return Err(DbError::Connect(err)),
-        Ok(Ok(connection)) => {
-            let _ = connection.close().await;
-        }
+async fn connect_once(options: &PgConnectOptions) -> Result<PgConnection, DbError> {
+    match tokio::time::timeout(ACQUIRE_TIMEOUT, PgConnection::connect_with(options)).await {
+        Err(_) => Err(DbError::ConnectTimeout),
+        Ok(Err(err)) => Err(DbError::Connect(err)),
+        Ok(Ok(connection)) => Ok(connection),
     }
+}
+
+pub async fn connect(config: &DatabaseConfig) -> Result<PgPool, DbError> {
+    let options = options(&config.url)?;
+    let _ = connect_once(&options).await?.close().await;
 
     PgPoolOptions::new()
         .max_connections(config.max_connections)
@@ -85,6 +90,22 @@ pub async fn connect(config: &DatabaseConfig) -> Result<PgPool, DbError> {
         .connect_with(options)
         .await
         .map_err(DbError::Connect)
+}
+
+pub async fn list_databases(parts: &DatabaseParts) -> Result<Vec<String>, DbError> {
+    let mut connection = connect_once(&options(&parts.to_url())?).await?;
+    let names = sqlx::query_scalar(
+        "SELECT datname FROM pg_database \
+         WHERE datname NOT IN ('template0', 'template1') \
+         AND datallowconn \
+         AND has_database_privilege(current_user, datname, 'CONNECT') \
+         ORDER BY datname",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .map_err(DbError::Connect);
+    let _ = connection.close().await;
+    names
 }
 
 pub async fn migrate(pool: &PgPool) -> Result<(), DbError> {

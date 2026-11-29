@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ateneo_core::db::detect::{
     self, Address, DOCKER_HOSTS, ENV_PGDATABASE, ENV_PGHOST, ENV_PGPORT, ENV_PGUSER, LOCAL_HOST,
-    SUGGESTED_NAME,
+    MAINTENANCE_DATABASE, SUGGESTED_NAME,
 };
 
 fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -63,13 +63,8 @@ fn ignores_sockets_and_invalid_ports() {
 }
 
 #[test]
-fn suggests_ateneo_or_the_pg_variables() {
-    assert_eq!(detect::suggested_database(env(&[])), SUGGESTED_NAME);
+fn suggests_ateneo_or_pguser() {
     assert_eq!(detect::suggested_user(env(&[])), SUGGESTED_NAME);
-    assert_eq!(
-        detect::suggested_database(env(&[(ENV_PGDATABASE, "repositorio")])),
-        "repositorio"
-    );
     assert_eq!(
         detect::suggested_user(env(&[(ENV_PGUSER, "biblioteca")])),
         "biblioteca"
@@ -81,19 +76,40 @@ fn suggests_ateneo_or_the_pg_variables() {
 }
 
 #[test]
-fn suggests_localhost_or_the_pg_variables() {
+fn lists_databases_from_postgres_or_pgdatabase() {
+    assert_eq!(detect::maintenance_database(env(&[])), MAINTENANCE_DATABASE);
     assert_eq!(
-        detect::suggested_address(env(&[])),
-        Address::new(LOCAL_HOST, 5432)
+        detect::maintenance_database(env(&[(ENV_PGDATABASE, "repositorio")])),
+        "repositorio"
     );
     assert_eq!(
-        detect::suggested_address(env(&[(ENV_PGHOST, "db"), (ENV_PGPORT, "5433")])),
-        Address::new("db", 5433)
+        detect::maintenance_database(env(&[(ENV_PGDATABASE, " ")])),
+        MAINTENANCE_DATABASE
     );
 }
 
 #[test]
-fn detect_returns_the_first_listening_address() {
+fn other_server_suggests_localhost_and_default_port() {
+    assert_eq!(detect::default_address(), Address::new(LOCAL_HOST, 5432));
+}
+
+#[test]
+fn puts_ateneo_first_and_keeps_the_rest_in_order() {
+    let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+
+    assert_eq!(
+        detect::database_choices(names(&["biblioteca", "postgres", "ateneo", "tesis"])),
+        names(&["ateneo", "biblioteca", "postgres", "tesis"])
+    );
+    assert_eq!(
+        detect::database_choices(names(&["biblioteca", "postgres"])),
+        names(&["biblioteca", "postgres"])
+    );
+    assert!(detect::database_choices(Vec::new()).is_empty());
+}
+
+#[test]
+fn detect_returns_every_listening_address() {
     let url = std::env::var("DATABASE_URL").unwrap();
     let location = url.rsplit_once('@').unwrap().1;
     let (host, port) = location
@@ -105,13 +121,14 @@ fn detect_returns_the_first_listening_address() {
     let running = Address::new(host, port.parse().unwrap());
 
     let found = detect::detect(
-        &[Address::new("127.0.0.1", 1), running.clone()],
+        &[
+            running.clone(),
+            Address::new("127.0.0.1", 1),
+            running.clone(),
+        ],
         Duration::from_millis(500),
     );
-    assert_eq!(found, Some(running));
+    assert_eq!(found, vec![running.clone(), running]);
 
-    assert_eq!(
-        detect::detect(&[Address::new("127.0.0.1", 1)], Duration::from_millis(300)),
-        None
-    );
+    assert!(detect::detect(&[Address::new("127.0.0.1", 1)], Duration::from_millis(300)).is_empty());
 }

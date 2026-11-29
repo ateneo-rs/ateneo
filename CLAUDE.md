@@ -9,6 +9,7 @@ Repositorio institucional en Rust, alternativa a DSpace. Licencia AGPL-3.0-or-la
 - Responde y explica en español sencillo.
 - Antes de construir algo, lee solo la sección de docs/planificacion.md y de docs/arquitectura-0.1.md que corresponda a la tarea. Abre los PDF solo si necesitas ver un mockup.
 - La estructura y el orden de la 0.1 están en docs/arquitectura-0.1.md.
+- Edita archivos solo con las herramientas Edit y Write, nunca con scripts de Python, PowerShell, Perl o sed.
 
 ## Stack
 Rust (edición 2024), Axum, sqlx con PostgreSQL, Tantivy, minijinja para el sitio público,

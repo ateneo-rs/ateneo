@@ -147,6 +147,50 @@ async fn reports_no_server() {
     assert_eq!(problem(&parts).await, Some(ConnectProblem::NoServer));
 }
 
+#[tokio::test]
+async fn lists_databases_without_templates() {
+    let mut parts = parts_from_env();
+    let own = parts.database.clone();
+    parts.database = "postgres".into();
+
+    let names = db::list_databases(&parts).await.unwrap();
+
+    assert!(names.contains(&own));
+    assert!(names.contains(&"postgres".to_string()));
+    assert!(
+        !names
+            .iter()
+            .any(|name| name == "template0" || name == "template1")
+    );
+}
+
+#[tokio::test]
+async fn listing_reports_wrong_password() {
+    let mut parts = parts_from_env();
+    parts.database = "postgres".into();
+    parts.password = "incorrecta".into();
+
+    let problem = db::list_databases(&parts)
+        .await
+        .err()
+        .and_then(|err| err.problem());
+
+    assert_eq!(problem, Some(ConnectProblem::BadCredentials));
+}
+
+#[tokio::test]
+async fn listing_reports_missing_maintenance_database() {
+    let mut parts = parts_from_env();
+    parts.database = "ateneo_no_existe".into();
+
+    let problem = db::list_databases(&parts)
+        .await
+        .err()
+        .and_then(|err| err.problem());
+
+    assert_eq!(problem, Some(ConnectProblem::DatabaseMissing));
+}
+
 #[test]
 fn classifies_timeouts() {
     assert_eq!(

@@ -11,6 +11,14 @@ pub struct Choice<T> {
 }
 
 pub fn choose<T: Clone + Eq>(prompt: &str, choices: Vec<Choice<T>>) -> Result<Option<T>, Exit> {
+    choose_or(prompt, choices, &t("choice-other"))
+}
+
+pub fn choose_or<T: Clone + Eq>(
+    prompt: &str,
+    choices: Vec<Choice<T>>,
+    other: &str,
+) -> Result<Option<T>, Exit> {
     if choices.is_empty() {
         return Ok(None);
     }
@@ -18,10 +26,7 @@ pub fn choose<T: Clone + Eq>(prompt: &str, choices: Vec<Choice<T>>) -> Result<Op
     for choice in choices {
         select = select.item(Some(choice.value), choice.label, choice.hint);
     }
-    select
-        .item(None, t("choice-other"), "")
-        .interact()
-        .or_cancel()
+    select.item(None, other, "").interact().or_cancel()
 }
 
 pub fn text<V>(
