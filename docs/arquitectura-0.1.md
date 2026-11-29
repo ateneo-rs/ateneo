@@ -257,6 +257,7 @@ Versiones vigentes al 27 de noviembre de 2026.
 | reglas del proyecto | Encabezado SPDX en cada archivo, firma DCO y Conventional Commits |
 | panel | `pnpm install --frozen-lockfile`, `pnpm build` y que no haya paquetes MUI X Pro o Premium |
 | paquete | `cargo publish --workspace --dry-run`, para detectar si falta `.sqlx/` o `dist/` |
+| consola | En Linux, Windows y macOS: `init` en modo completo, sencillo, ASCII y automático (ver "Consola en distintos entornos") |
 
 ### `deny.toml`
 
@@ -283,6 +284,159 @@ unknown-git = "deny"
 ```
 
 Solo se permiten licencias compatibles con AGPL-3.0-or-later. Quedan fuera GPL-2.0-only, SSPL, BUSL y los crates sin licencia. Una licencia nueva (por ejemplo, OpenSSL) se agrega solo después de revisarla.
+
+## Consola en distintos entornos
+
+Cómo se ven y se comportan `init`, `config` y los comandos que vengan después según la terminal. Datos revisados el 29 de noviembre de 2026 en crates.io y en el código fuente de cada versión.
+
+### Comparación de librerías
+
+"Versiones en 12 meses" cuenta las publicadas en crates.io desde el 29 de noviembre de 2025. "Tamaño" es la cantidad de crates que trae en total, para todas las plataformas y con sus funciones por defecto, y entre paréntesis cuántos no están todavía en nuestro `Cargo.lock`. Todas las licencias de las tablas son compatibles con AGPL-3.0-or-later y están en `deny.toml`.
+
+#### Preguntas interactivas
+
+| Librería | Qué hace | Licencia | Última versión | Versiones en 12 meses | Windows | NO_COLOR | En Cargo.lock | Tamaño |
+|---|---|---|---|---|---|---|---|---|
+| cliclack (actual) | Preguntas, spinners, notas y registro al estilo clack | MIT | 0.5.7 (2026-10-30) | 12 | Usa `console`: conhost con VT, Windows Terminal y ConPTY funcionan (probado). Sin `WT_SESSION` cae a símbolos de reserva, algunos no ASCII (`•`, `—`) | Sí, a través de `console` | Sí | 62 (0) |
+| inquire | Preguntas con texto, selección, fecha y editor | MIT | 0.9.5 (2026-11-15) | 4 | Usa crossterm: VT o, si no hay, la API de consola | Solo con el estilo por defecto; un estilo propio lo ignora | No | 42 (23) |
+| dialoguer | Preguntas sencillas, sin spinners | MIT | 0.12.0 (2025-08-23) | 0 | Usa `console`, igual que cliclack | Sí, a través de `console` | No | 19 (7) |
+| demand | Preguntas y spinner al estilo charm | MIT | 2.4.3 (2026-11-23) | 15 | Usa `console` y termcolor; sus pruebas con PTY solo corren en Unix | Sí, a través de `console` | No | 17 (8) |
+| promkit | Kit para armar preguntas propias | MIT | 0.17.0 (2026-09-14) | 10 | Usa crossterm; sin funciones por defecto, hay que activarlas | Sí, a través de crossterm | No | 1 sin funciones; crece con crossterm |
+| requestty | Preguntas al estilo Inquirer.js | MIT | 0.7.0 (2026-09-27) | 2 | Usa crossterm | Sí, a través de crossterm | No | 76 (25) |
+| asky / promptuity | Preguntas sencillas | MIT | 0.1.1 (2023) / 0.0.5 (2024) | 0 | Usan crossterm | — | No | Abandonadas, se descartan |
+
+#### Detección de capacidades
+
+| Librería | Qué hace | Licencia | Última versión | Versiones en 12 meses | Windows | NO_COLOR | En Cargo.lock | Tamaño |
+|---|---|---|---|---|---|---|---|---|
+| anstyle-query | Lee NO_COLOR, CLICOLOR, CLICOLOR_FORCE, TERM, COLORTERM y CI; activa VT en Windows | MIT OR Apache-2.0 | 1.1.5 (2025-11-13) | 0 (estable, del equipo de clap) | Activa VT, pero no devuelve el modo anterior para restaurarlo | Sí, solo si no está vacío, como pide no-color.org | No | 3 (1) |
+| supports-color | Nivel de color por variables y si es CI | Apache-2.0 | 3.0.2 (2024-11-26) | 0 | Solo variables, no pregunta a la consola | Sí, además de FORCE_COLOR y CLICOLOR_FORCE | No | 2 (2) |
+| supports-unicode | Adivina si hay Unicode | Apache-2.0 | 3.0.0 (2024-02-04) | 0 | En conhost responde que no, aunque conhost muestra Unicode; si la salida está redirigida responde que sí | No aplica | No | 1 (1) |
+| supports-hyperlinks | Adivina si hay enlaces en la terminal | Apache-2.0 | 3.2.0 (2025-12-17) | 1 | Solo variables | No aplica | No | 1 (1) |
+| colorchoice | Guarda la decisión de color global de anstream | MIT OR Apache-2.0 | 1.0.5 (2026-03-13) | 1 | No toca la consola | No la lee | No | 1 (1) |
+| terminal_size | Ancho y alto de la terminal | MIT OR Apache-2.0 | 0.4.4 (2026-03-23) | 1 | Ventana visible (`srWindow`), correcto | No aplica | No | 8 (4) |
+| termbg | Color de fondo de la terminal | MIT OR Apache-2.0 | 0.6.2 (2025-01-06) | 0 | Pregunta con secuencias que conhost no contesta; espera un tiempo de gracia | No aplica | No | 65 (29) |
+| is-terminal | IsTerminal para Rust viejo | MIT | 0.4.17 (2025-10-23) | 0 | — | No aplica | No | Innecesaria: `std::io::IsTerminal` ya existe |
+
+#### Manejo de terminal y colores
+
+| Librería | Qué hace | Licencia | Última versión | Versiones en 12 meses | Windows | NO_COLOR | En Cargo.lock | Tamaño |
+|---|---|---|---|---|---|---|---|---|
+| console | Estilos, cursor, teclado y tamaño; base de cliclack | MIT | 0.16.6 (2026-09-10) | 4 | Mueve el cursor con la API de consola; activa VT; ancho desde la ventana visible | Sí, aunque esté vacío; CLICOLOR y CLICOLOR_FORCE sí; FORCE_COLOR no | Sí | 6 (0) |
+| crossterm | Terminal completa: cursor, eventos, colores | MIT | 0.29.0 (2025-04-05) | 0 | VT o API de consola si VT falla | Sí | No | 37 (19) |
+| anstream | Adapta o quita los códigos ANSI según la salida | MIT OR Apache-2.0 | 1.0.0 (2026-02-11) | 1 | Con anstyle-wincon traduce a la API de consola | Sí, con anstyle-query | No | 11 (8) |
+| owo-colors | Colores sin asignar memoria | MIT | 4.4.2 (2026-11-28) | 4 | Solo genera ANSI | Solo con la función `supports-colors` | No | 1 (1) |
+| termcolor / nu-ansi-term / colored / yansi | Colores | Unlicense OR MIT / MIT / MPL-2.0 / MIT OR Apache-2.0 | 1.4.1 / 0.50.3 / 3.1.1 / 1.0.1 | 0 a 1 | Varían | Varían | No | Duplicarían lo que ya hace `console` |
+
+#### Pruebas de programas interactivos en el CI
+
+| Librería | Qué hace | Licencia | Última versión | Versiones en 12 meses | Windows | En Cargo.lock | Tamaño |
+|---|---|---|---|---|---|---|---|
+| portable-pty | Abre una terminal falsa (PTY) y lanza el programa dentro | MIT | 0.9.0 (2025-02-11) | 0 (estable, parte de WezTerm, muy usada) | ConPTY; probado con `ateneo init` real en este equipo | No | 27 (14) |
+| vt100 | Interpreta la salida y arma la pantalla como la vería una persona | MIT | 0.18.1 (2026-10-19) | 3 | Cualquier sistema; probado junto a portable-pty | No | 6 (3) |
+| expectrl | Estilo expect: esperar texto y responder | MIT | 0.9.0 (2026-05-11) | 1 | ConPTY a través del crate conpty (última versión 2024-09) | No | 24 (8) |
+| rexpect | Estilo expect | MIT OR Apache-2.0 | 0.7.2 (2026-11-26) | 5 | Solo Unix | No | 28 (10) |
+| pty-process | PTY para tokio | MIT | 0.5.4 (2026-10-19) | 1 | Solo Unix | No | 8 (4) |
+| conpty | ConPTY de bajo nivel | MIT | 0.7.0 (2024-09-23) | 0 | Solo Windows | No | 13 (2) |
+| winpty-rs | winpty o ConPTY | MIT OR Apache-2.0 | 1.0.8 (2026-10-28) | 4 | Solo Windows | No | — |
+| termwiz | Terminal completa de WezTerm | MIT | 0.23.3 (2025-03-20) | 0 | Sí | No | Demasiado grande para pruebas |
+| assert_cmd / snapbox / trycmd | Ejecutar el binario con tuberías y comparar la salida | MIT OR Apache-2.0 | 2.2.2 / 1.2.2 / 1.2.1 | 5 a 8 | Sí, pero sin terminal | No | Para el modo automático basta `std::process::Command`, como ya hace `tests/cli.rs` |
+
+#### Lo que se comprobó a mano
+
+- En un conhost sin `WT_SESSION` (PowerShell 5.1 abierto desde el menú Inicio), cliclack ya muestra `T`, `|`, `o`, `*`, `•` y `—` en lugar de `┌`, `│`, `◇`, `◆`. `console` decide eso solo por `WT_SESSION`, no por lo que la consola puede mostrar. Rust escribe en la consola con `WriteConsoleW`, así que la página de códigos no influye y conhost sí muestra `┌ │ ◇ ◆` con fuentes TrueType.
+- Al cancelar con Ctrl+C, cliclack escribe "Operation cancelled." en inglés antes de nuestro mensaje. Sale de `Theme::format_footer_with_message` y se corrige en nuestro tema.
+- portable-pty + vt100 manejan el `ateneo init` real en ConPTY: se ve "Idioma del instalador", Enter lleva a "Dominio del repositorio" y Ctrl+C cancela. ConPTY pide la posición del cursor (`ESC[6n`) al arrancar, y la prueba debe contestar `ESC[1;1R` o no dibuja nada.
+
+#### Recomendaciones
+
+- **Seguir con cliclack.** No agrega crates, es la más activa de su grupo junto a demand y ya funciona en conhost, Windows Terminal y ConPTY. Sus dos fallas (símbolos según `WT_SESSION` y el mensaje en inglés) se corrigen con nuestro propio `Theme`, que permite cambiar todos los símbolos y textos. Cambiar a inquire o requestty sumaría crossterm (19 a 25 crates nuevos) sin resolver nada que no resolvamos ya. dialoguer no publica desde hace 15 meses y demand usa la misma base que cliclack, con Windows menos probado.
+- **Detección: anstyle-query, más reglas propias.** Suma un solo crate, viene del equipo de clap y lee NO_COLOR y CLICOLOR_FORCE como dicen sus estándares (solo si no están vacíos). FORCE_COLOR se lee aparte, son dos líneas. VT se sigue activando con nuestro código de `terminal.rs`, porque hay que restaurar el modo al salir y saber si falló. El ancho ya lo da `console` desde la ventana visible, así que terminal_size sobra. supports-unicode no sirve: responde lo contrario de lo que necesitamos en conhost y con salida redirigida. termbg es grande y no hace falta.
+- **Pruebas en el CI: portable-pty + vt100, solo como dependencias de desarrollo.** Son las únicas que funcionan en los tres sistemas con un mismo código, y vt100 permite revisar la pantalla final, no solo bytes sueltos. expectrl tiene una API más cómoda, pero en Windows depende de conpty, que no publica desde 2024. rexpect y pty-process solo sirven en Unix. Nada de esto entra en el binario.
+
+### Diseño de la detección
+
+La decisión se toma una sola vez al arrancar, en `terminal.rs`, y luego se impone a las librerías: `console::set_colors_enabled_stderr`, los símbolos de nuestro tema y nuestro spinner. Así ninguna librería decide por su cuenta. La función que decide es pura: recibe variables, si cada salida es terminal, si VT se activó, el sistema y los procesos padre, y devuelve el modo. Esto permite probar en tablas los casos que el CI no puede reproducir (ISE, WinRM, consola heredada).
+
+#### Orden
+
+| # | Situación | Modo |
+|---|---|---|
+| 1 | stdin, stdout o stderr no son terminal (cliclack dibuja en stderr, por eso se revisan las tres) | Sin terminal (ver abajo) |
+| 2 | NO_COLOR no vacío, TERM=dumb, CLICOLOR=0 o `--plain` | Sencillo: mismas preguntas, sin colores, sin spinners y con símbolos ASCII |
+| 3 | Windows y no se pudo activar VT ("Usar consola heredada" o Windows anterior a 10 1511) | Sencillo |
+| 4 | La terminal no muestra Unicode, o `--ascii` o ATENEO_ASCII=1 | Completo con colores y spinners, pero con símbolos ASCII |
+| 5 | Lo demás: Windows Terminal, conhost moderno, VS Code, SSH, Linux, macOS | Completo |
+
+Sin terminal:
+
+| Caso | Cómo se reconoce | Qué hace |
+|---|---|---|
+| PowerShell ISE | Un proceso antecesor es `powershell_ise.exe` | Error: "Abre PowerShell normal o Windows Terminal; ISE no es una consola real" |
+| Enter-PSSession o WinRM | Un proceso antecesor es `wsmprovhost.exe` | Error: "Las sesiones remotas de PowerShell no tienen consola; conéctate por SSH" |
+| Git Bash con mintty | Existe `MSYSTEM` | Error que recomienda `winpty ateneo init` o abrir Git Bash dentro de Windows Terminal |
+| Script, CI, Docker sin `-it` | Lo demás | Modo automático: solo variables ATENEO_* y archivos `*_FILE`; si falta algo, error con la lista de variables que faltan |
+
+El modo automático necesita variables que todavía no existen: `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (con su valor por defecto si faltan, a decidir), y en el paso 3 las del super admin, con la contraseña solo por `ATENEO_ADMIN_PASSWORD_FILE`.
+
+#### Cómo reconocer ISE y WinRM
+
+- **Seguro: el nombre de los procesos antecesores.** Se usa `CreateToolhelp32Snapshot` de windows-sys (función `Win32_System_Diagnostics_ToolHelp`, ya es dependencia nuestra). Se suben hasta cinco niveles, porque con npm el padre directo es `node.exe`, y se compara sin distinguir mayúsculas. ISE y `wsmprovhost.exe` siguen vivos mientras corre `ateneo`, así que no hay riesgo de que otro proceso reuse su identificador.
+- **No es seguro:**
+  - Las variables de entorno: ni ISE ni WinRM ponen una propia, y `PSModulePath` existe en todas partes.
+  - `GetConsoleWindow` solo: ISE crea una consola oculta, así que devuelve una ventana igual que una consola normal, y en servicios o Docker devuelve nulo.
+  - El título de la ventana.
+  - `$Host` y `$PSSenderInfo`, que solo existen dentro de PowerShell.
+- **Por qué alcanza.** Esta revisión solo elige qué mensaje mostrar. La decisión de no preguntar ya la tomó IsTerminal, así que si falla solo se muestra el mensaje general del modo automático.
+- **Pendiente de verificar a mano al programarlo**, porque aquí no se pudo automatizar: el árbol de procesos real en ISE y en `Enter-PSSession localhost`.
+
+#### Unicode
+
+- **Windows con consola:** Unicode sí, salvo que la fuente sea de mapa de bits ("Terminal"), lo que se sabe con `GetCurrentConsoleFontEx`. Con `WT_SESSION` es siempre sí.
+- **Unix:** Unicode sí si `LC_ALL`, `LC_CTYPE` o `LANG` terminan en UTF-8, y no con `TERM=linux`.
+- Nunca se cambia la página de códigos (ni `chcp` ni `SetConsoleOutputCP`), porque el cambio sigue en la ventana después de salir.
+
+#### Reglas
+
+- **stdout no es terminal:** sin colores ni símbolos especiales en lo que se escriba ahí. Los textos en español llevan tildes de todos modos; para eso está la nota del manual.
+- **CLICOLOR_FORCE o FORCE_COLOR:** activan los colores aunque la salida esté redirigida o sea CI. Nunca vuelven a encender los spinners ni pasan por encima de NO_COLOR o `--plain`.
+- **Ancho:** siempre el de la ventana visible (`console::Term::size`, que usa `srWindow`) menos una columna, para todo el texto que Ateneo corta por su cuenta.
+- **Spinners:** terminan borrando su línea y escribiendo el resultado con `cliclack::log` (ya está así). En modo sencillo no hay animación: se escribe una línea al empezar y otra al terminar.
+- **TERM=dumb:** cliclack igual mueve el cursor en las selecciones. Si hace falta, el modo sencillo con TERM=dumb puede pasar a preguntas por línea ("escribe el número"); queda a decidir.
+
+#### Pruebas
+
+- **Tabla de la función pura:** cada fila del orden y cada caso sin terminal, incluidos ISE, WinRM, MSYSTEM, consola heredada, NO_COLOR vacío y CLICOLOR_FORCE con salida redirigida.
+- **Trabajo "consola" del CI** (Linux, Windows y macOS), con portable-pty + vt100:
+  - Completo: aparecen `┌` y `◇` y hay códigos de color.
+  - Sencillo (`NO_COLOR=1` y `--plain`): no hay códigos de color (`ESC[…m`) ni spinners.
+  - ASCII (`--ascii`): ningún símbolo del tema fuera de ASCII.
+  - Automático: con `std::process::Command` y tuberías, funciona con todas las variables y falla con la lista correcta si falta alguna.
+- **PostgreSQL:** los runners de Windows y macOS no tienen contenedores de servicio. Ahí las pruebas con PTY llegan hasta antes de la base, y la instalación completa se prueba en Linux.
+
+#### Texto para el manual de instalación
+
+- Ejecuta `ateneo init` en PowerShell normal o en Windows Terminal. No funciona en PowerShell ISE ni dentro de `Enter-PSSession`; para un servidor remoto, conéctate por SSH.
+- En Git Bash usa `winpty ateneo init` o abre Git Bash dentro de Windows Terminal.
+- Si rediriges la salida en PowerShell 5.1 (por ejemplo `ateneo status > estado.txt`) y las tildes salen mal, ejecuta antes `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()`. Este cambio dura hasta cerrar la ventana; Ateneo nunca lo hace por su cuenta.
+
+#### Cuándo se programa
+
+- **Al cerrar el paso 2, antes del paso 3.** El paso 3 suma preguntas nuevas (`admin create`, contraseña con confirmación) que conviene que nazcan con los modos y con el modo automático.
+- **Archivos que se tocan:**
+  - `Cargo.toml` y `crates/ateneo/Cargo.toml`: anstyle-query; portable-pty y vt100 como dependencias de desarrollo; función ToolHelp de windows-sys.
+  - `crates/ateneo/src/terminal.rs`, que pasa a `terminal/`:
+    - `mod.rs`: modo y función pura.
+    - `windows.rs`: VT, procesos antecesores y fuente.
+    - `theme.rs`: símbolos Unicode y ASCII, y el mensaje de cancelación en español.
+  - `crates/ateneo/src/prompt.rs`: spinner según el modo.
+  - `crates/ateneo/src/cli.rs` y `main.rs`: `--plain` y `--ascii`.
+  - `crates/ateneo/src/init.rs`: modo automático.
+  - `crates/ateneo/src/config_cmd.rs`: los mismos mensajes sin terminal.
+  - `crates/ateneo-core/src/config/mod.rs`: variables nuevas.
+  - `crates/ateneo/locales/es/consola.ftl`.
+  - `crates/ateneo/tests/consola.rs` (nuevo) y `tests/cli.rs`.
+  - `.github/workflows/ci.yml`, que todavía no existe.
 
 ## Orden de construcción
 
