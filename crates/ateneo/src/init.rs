@@ -270,19 +270,18 @@ async fn list_databases(parts: &DatabaseParts) -> Result<Listing, Exit> {
         database: detect::maintenance_database(env_var),
         ..parts.clone()
     };
-    let spinner = cliclack::spinner();
-    spinner.start(t("init-db-checking"));
+    let spinner = prompt::spinner(&t("init-db-checking"));
     match db::list_databases(&maintenance).await {
         Ok(names) if names.is_empty() => {
-            spinner.stop(t("init-db-credentials-ok"));
+            spinner.stop(&t("init-db-credentials-ok"));
             Ok(Listing::Unavailable)
         }
         Ok(names) => {
-            spinner.stop(t("init-db-credentials-ok"));
+            spinner.stop(&t("init-db-credentials-ok"));
             Ok(Listing::Names(names))
         }
         Err(err) if stops_listing(err.problem()) => {
-            spinner.error(db_error(&err));
+            spinner.error(&db_error(&err));
             Ok(Listing::Failed)
         }
         Err(_) => {
@@ -410,15 +409,14 @@ pub fn incompatible(problem: &Incompatible) -> String {
 }
 
 async fn try_connect(url: &str) -> Option<PgPool> {
-    let spinner = cliclack::spinner();
-    spinner.start(t("init-db-testing"));
+    let spinner = prompt::spinner(&t("init-db-testing"));
     match db::connect(&database(url)).await {
         Ok(pool) => {
-            spinner.stop(t("init-db-ok"));
+            spinner.stop(&t("init-db-ok"));
             Some(pool)
         }
         Err(err) => {
-            spinner.error(db_error(&err));
+            spinner.error(&db_error(&err));
             None
         }
     }
@@ -426,8 +424,7 @@ async fn try_connect(url: &str) -> Option<PgPool> {
 
 async fn connect_with_retries(url: &str, docker: bool) -> Result<Option<PgPool>, Exit> {
     let config = database(&config::validate_database_url(url)?);
-    let spinner = cliclack::spinner();
-    spinner.start(if docker {
+    let spinner = prompt::spinner(&if docker {
         t("init-db-docker")
     } else {
         t("init-db-environment")
@@ -437,15 +434,15 @@ async fn connect_with_retries(url: &str, docker: bool) -> Result<Option<PgPool>,
     loop {
         match db::connect(&config).await {
             Ok(pool) => {
-                spinner.stop(t("init-db-ok"));
+                spinner.stop(&t("init-db-ok"));
                 return Ok(Some(pool));
             }
             Err(err) if attempt >= CONNECT_ATTEMPTS => {
-                spinner.error(db_error(&err));
+                spinner.error(&db_error(&err));
                 return Ok(None);
             }
             Err(_) => {
-                spinner.set_message(tr(
+                spinner.set_message(&tr(
                     "init-db-retrying",
                     &[
                         ("attempt", (attempt + 1).to_string()),
@@ -521,18 +518,16 @@ fn summary(answers: &Answers, path: &Path) -> String {
 }
 
 async fn finish(pool: &PgPool, answers: &Answers, path: &Path) -> Result<(), Exit> {
-    let spinner = cliclack::spinner();
-    spinner.start(t("init-migrating"));
+    let spinner = prompt::spinner(&t("init-migrating"));
     if let Err(err) = db::migrate(pool).await {
-        spinner.error(db_error(&err));
+        spinner.error(&db_error(&err));
         return failed();
     }
-    spinner.stop(t("init-migrated"));
+    spinner.stop(&t("init-migrated"));
 
-    let spinner = cliclack::spinner();
-    spinner.start(t("init-saving"));
+    let spinner = prompt::spinner(&t("init-saving"));
     if let Err(err) = save(pool, answers).await {
-        spinner.error(query_error(&err));
+        spinner.error(&query_error(&err));
         return failed();
     }
 
@@ -544,10 +539,10 @@ async fn finish(pool: &PgPool, answers: &Answers, path: &Path) -> Result<(), Exi
         },
     };
     if let Err(err) = config::create_new(path, &new_config.to_toml()) {
-        spinner.error(config_error(&err));
+        spinner.error(&config_error(&err));
         return failed();
     }
-    spinner.stop(tr("init-saved", &[("path", path.display().to_string())]));
+    spinner.stop(&tr("init-saved", &[("path", path.display().to_string())]));
 
     cliclack::outro(t("init-next-step")).or_cancel()?;
     Ok(())

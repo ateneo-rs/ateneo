@@ -69,6 +69,34 @@ pub fn password(prompt: &str) -> Result<String, Exit> {
         .or_cancel()
 }
 
+pub struct Spinner(cliclack::ProgressBar);
+
+pub fn spinner(message: &str) -> Spinner {
+    let bar = cliclack::spinner();
+    bar.start(message);
+    Spinner(bar)
+}
+
+impl Spinner {
+    pub fn set_message(&self, message: &str) {
+        self.0.set_message(message);
+    }
+
+    pub fn stop(self, message: &str) {
+        self.0.clear();
+        let _ = cliclack::log::success(message);
+    }
+
+    pub fn error(self, message: &str) {
+        self.0.clear();
+        let _ = cliclack::log::error(message);
+    }
+
+    pub fn clear(self) {
+        self.0.clear();
+    }
+}
+
 pub fn yes_no(prompt: &str, initial: bool) -> Result<bool, Exit> {
     cliclack::confirm(prompt)
         .initial_value(initial)
