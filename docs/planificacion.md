@@ -204,7 +204,7 @@ Al entrar por primera vez, el super admin elige **Configurar paso a paso** o **U
 | Inicio de sesión | Solo el super admin |
 | Colecciones | Una sola, "General" |
 | Respaldos | Locales, diarios a las 02:00 |
-| Módulos | Estadísticas activadas; ranking, biblioteca e IA desactivados |
+| Módulos | Estadísticas y OCR activados; SWORD, ranking, biblioteca e IA desactivados |
 
 Todo se cambia después en **Sistema → Institución**, solo por el super admin o quien él autorice; el Inicio del panel lista los "Pendientes de configuración".
 
@@ -616,7 +616,7 @@ Límites por IP y por sesión con detección de descargas masivas, bloqueo escal
 Cada módulo se activa con un interruptor; si depende de otro, Ateneo lo avisa antes.
 
 > **Mockup · módulos** ("Los módulos se activan o desactivan con un interruptor").
-> Seis tarjetas con interruptor. Activados: Estadísticas (visitas y descargas propias), OCR (texto de PDF escaneados) y SWORD (depósito desde otros sistemas). Desactivados: Ranking público (obras más leídas), Biblioteca abierta (en investigación) y Asistente de IA (futuro, versión 0.6 o posterior).
+> Seis tarjetas con interruptor. Activados: Estadísticas (visitas y descargas propias) y OCR (texto de PDF escaneados). Desactivados: SWORD (depósito desde otros sistemas), Ranking público (obras más leídas), Biblioteca abierta (en investigación) y Asistente de IA (futuro, versión 0.6 o posterior).
 > Nota al pie: "Si un módulo necesita otro, Ateneo lo indica antes de activarlo".
 
 ### Reporte de vulnerabilidades
@@ -771,6 +771,8 @@ Estos temas no entran en la base inicial; la investigación pendiente se hace cu
 | Respaldos incrementales | Integrar rustic_core | Después de la 1.0 | Uso real |
 | Extensiones de la comunidad | Sistema en WebAssembly | Después de la 1.0 | API estable |
 | Crear usuario y base desde init | Opción "créalo por mí" con el usuario administrador de PostgreSQL, sin guardar su contraseña | Después de la 0.1 | — |
+| Idioma inglés | Investigar costo de mantenimiento, plataforma de traducción (Weblate o Pontoon) y versión en que entra. Base técnica: locales/en/ con Fluent en consola y sitio, @fluent/react con los mismos .ftl en el panel, analizador en inglés de Tantivy, ICU4X para fechas y números | En investigación | Que la base esté construida |
+| Zona horaria en Docker | El docker compose oficial trae TZ, e init avisa si detecta UTC | Con el docker compose oficial | — |
 
 ### Biblioteca abierta (en investigación)
 

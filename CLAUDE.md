@@ -10,6 +10,9 @@ Repositorio institucional en Rust, alternativa a DSpace. Licencia AGPL-3.0-or-la
 - Antes de construir algo, lee solo la sección de docs/planificacion.md y de docs/arquitectura-0.1.md que corresponda a la tarea. Abre los PDF solo si necesitas ver un mockup.
 - La estructura y el orden de la 0.1 están en docs/arquitectura-0.1.md.
 - Edita archivos solo con las herramientas Edit y Write, nunca con scripts de Python, PowerShell, Perl o sed.
+- Todo lo opcional viene desactivado y solo se activa de forma manual desde el panel: módulos, conexiones a servicios externos (Google Drive, OneDrive, S3, inicio de sesión con Google o Microsoft, proveedor de IA, Google Fonts o Fontsource, importación desde DSpace), SWORD, biblioteca abierta, ranking público, página pública de estadísticas y países en las estadísticas. Ateneo nunca se conecta a un servicio externo sin que el super admin, o alguien con permiso, lo configure.
+- Las únicas excepciones activadas por defecto son las estadísticas propias y el OCR, porque funcionan dentro del servidor y no envían datos a terceros.
+- Cada opción, módulo o conexión opcional muestra en el panel, junto a su interruptor, una explicación sencilla: para qué sirve, qué pasa al activarla (qué datos usa o envía, a dónde se conecta, qué recursos consume, qué credenciales necesita), qué pasa al desactivarla y de qué otro módulo depende. Antes de activar algo que se conecta afuera, se pide confirmación.
 
 ## Stack
 Rust (edición 2024), Axum, sqlx con PostgreSQL, Tantivy, minijinja para el sitio público,
