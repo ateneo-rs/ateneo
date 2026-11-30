@@ -16,7 +16,7 @@ use clap::ArgMatches;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let _terminal = terminal::setup();
+    let _terminal = terminal::setup(terminal::Options::default());
     let mut command = cli::command();
     let matches = match command.try_get_matches_from_mut(std::env::args_os()) {
         Ok(matches) => matches,

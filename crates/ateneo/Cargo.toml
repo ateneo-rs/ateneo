@@ -14,6 +14,7 @@ repository.workspace = true
 
 [dependencies]
 ateneo-core.workspace = true
+anstyle-query.workspace = true
 clap.workspace = true
 cliclack.workspace = true
 console.workspace = true
