@@ -500,6 +500,7 @@ Problemas conocidos de cada sistema que pueden romper la instalación o el uso. 
 | SELinux | Con SELinux, el contenedor no puede leer ni escribir en una carpeta montada del equipo (`Permission denied`) | Fedora, RHEL y derivadas con Docker o Podman | Volúmenes con nombre en el `compose.yaml`. El manual explica `:Z` para quien monte una carpeta propia | Distribución y manual |
 | Sin tzdata | Las imágenes mínimas (Alpine, distroless, scratch) no traen las zonas horarias, y `TZ` no tiene efecto | Docker | La imagen de Ateneo incluye tzdata | Distribución |
 | CRLF en migraciones | sqlx guarda la suma de cada migración. Si Git las convierte a CRLF en Windows, la suma cambia y sqlx dice que una migración aplicada fue modificada | Windows | `.gitattributes` con `* text=auto eol=lf` (ya está) | A1 |
+| `localhost` lento | `localhost` resuelve primero a `::1`. Si PostgreSQL solo escucha en IPv4, Windows tarda unos 2 s en rechazar `::1` antes de probar `127.0.0.1`, y eso se repite en cada conexión nueva | Windows | `init` sugiere `127.0.0.1` en lugar de `localhost` cuando detecta el servidor local. Si alguien escribe `localhost`, `init` prueba primero `127.0.0.1` y, si responde, guarda `127.0.0.1` y avisa por qué. `status` avisa si la URL usa `localhost` en Windows y la conexión tardó más de 1 s. Las pruebas ya usan `127.0.0.1` en `.cargo/config.toml` | A4 |
 
 ### Bajo
 
@@ -519,7 +520,7 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente.
 | A1 | `.gitattributes` | LF en todos los archivos de texto (hecho, ya estaba desde `935b32a`) |
 | A2 | Regla de dependencias en `CLAUDE.md` | Hecho |
 | A3 | CI en Linux, Windows y macOS | fmt, clippy, pruebas con PostgreSQL, cargo-deny, revisión de SPDX y DCO |
-| A4 | Mensajes de `init` para PostgreSQL | Explicación con PostgreSQL menor que 15 y con el error "peer" |
+| A4 | Mensajes de `init` para PostgreSQL | Explicación con PostgreSQL menor que 15 y con el error "peer"; `127.0.0.1` en lugar de `localhost` y aviso de conexión lenta en `status` |
 | A5 | Detección de terminal | Modos completo, sencillo, ASCII y automático; ISE, WinRM y Git Bash; pruebas de `init` con portable-pty y vt100 (ver "Consola en distintos entornos") |
 | A6 | Permisos de `ateneo.toml` en Windows | ACL solo para el usuario actual y aviso en `status` |
 | 3 | `auth`, con `admin create` y `admin reset` | Super admin, sesiones, roles y 2FA |
