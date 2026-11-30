@@ -425,7 +425,7 @@ El modo automático usa `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (sus valores 
   - El título de la ventana.
   - `$Host` y `$PSSenderInfo`, que solo existen dentro de PowerShell.
 - **Por qué alcanza.** Esta revisión solo elige qué mensaje mostrar. La decisión de no preguntar ya la tomó IsTerminal, así que si falla solo se muestra el mensaje general del modo automático.
-- **Sin verificar todavía con los programas reales:** el árbol de procesos en ISE y en `Enter-PSSession localhost`. Las pruebas de la función pura cubren los nombres, pero no el árbol real. Ver "Pendiente de verificar".
+- **Verificado con el programa real en ISE** el 30 de noviembre de 2026: se reconoce y se muestra el mensaje correcto. Falta `Enter-PSSession localhost`; las pruebas de la función pura cubren el nombre, pero no el árbol real. Ver "Pendiente de verificar".
 
 #### Unicode
 
@@ -467,9 +467,9 @@ Tomadas el 29 de noviembre de 2026.
 
 #### Pendiente de verificar
 
-- **PowerShell ISE:** prueba manual de `ateneo init` en ISE, para confirmar que el árbol de procesos real muestra el mensaje de ISE. La hace el responsable del proyecto antes de publicar la 0.1.
+- **PowerShell ISE: verificado** el 30 de noviembre de 2026 a mano. `ateneo init` reconoce ISE y muestra su mensaje. Hallazgo: las tildes salen mal ("asÃ", "espaÃ±ol", "ejecÃºtalo"), porque ISE lee la salida de los programas con una página de códigos y no como UTF-8. Queda pendiente arreglarlo sin cambiar la página de códigos.
 - **`Enter-PSSession`:** prueba manual con `Enter-PSSession localhost`. Necesita WinRM activado, y no se activa en el equipo de desarrollo, así que queda pendiente hasta tener un equipo de pruebas con WinRM.
-- **Ctrl+C en Linux y macOS:** las pruebas `ctrl_c_on_the_plain_password_leaves_echo_on` y `ctrl_c_on_a_plain_text_question_leaves_echo_on` pasan en Windows. En el primer run del CI fallaron en macOS con `Bad file descriptor`, al lanzar `stty -a` en la terminal ya revocada. Ahora leen la configuración desde el lado maestro, y eso se confirma con el siguiente run del trabajo `consola` en Linux y macOS.
+- **Ctrl+C en Linux y macOS: verificado** en el run del CI de `9531199`, con todos los trabajos en verde. En el run anterior, las pruebas `ctrl_c_on_the_plain_password_leaves_echo_on` y `ctrl_c_on_a_plain_text_question_leaves_echo_on` fallaron en macOS con `Bad file descriptor`, al lanzar `stty -a` en la terminal ya revocada. Desde `9531199` leen la configuración desde el lado maestro.
 - **`FORCE_COLOR=0` y `CLICOLOR_FORCE=0`:** hoy encienden los colores, porque solo se mira que la variable no esté vacía. Lo normal es que "0" no fuerce nada. Solo afecta al modo automático. Se corrige antes de publicar la 0.1.
 - **Licencias al empaquetar:** el crate publicado y el paquete npm no llevan `LICENSES/MIT.txt`, que pide la licencia MIT del tema derivado de cliclack. `npm/ateneo/package.json` y `README.md` dicen solo AGPL, y para seguir REUSE falta `LICENSES/AGPL-3.0-or-later.txt`. Se resuelve antes de publicar la 0.1, junto con la distribución (paso D).
 - **Instalación completa en Windows y macOS en el CI:** el trabajo `consola` la salta, pero `test-windows` y `test-macos` ya levantan PostgreSQL 17 sin contenedores. Se puede repetir ese paso en `consola` para probar la instalación completa en los tres sistemas.
