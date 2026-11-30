@@ -104,13 +104,20 @@ mod tests {
     #[test]
     fn every_message_used_in_the_code_exists() {
         let defined = defined_ids();
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut missing = Vec::new();
-        for entry in fs::read_dir(&src).unwrap() {
-            let path = entry.unwrap().path();
-            if path.file_name().is_some_and(|name| name == "i18n.rs") {
-                continue;
+        let mut folders = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+        let mut files = Vec::new();
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(&folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.file_name().is_some_and(|name| name != "i18n.rs") {
+                    files.push(path);
+                }
             }
+        }
+        let mut missing = Vec::new();
+        for path in files {
             let source = fs::read_to_string(&path).unwrap();
             for id in ids_in(&source) {
                 if !defined.contains(&id) {
