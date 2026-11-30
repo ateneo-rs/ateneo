@@ -16,9 +16,15 @@ const ATENEO_VARS: &[&str] = &[
     "ATENEO_DATABASE_URL",
     "ATENEO_DATABASE_URL_FILE",
     "ATENEO_DATABASE_MAX_CONNECTIONS",
+    "ATENEO_ASCII",
+    "MSYSTEM",
 ];
 
 fn ateneo(config: Option<&Path>, args: &[&str]) -> Output {
+    ateneo_with(config, args, &[])
+}
+
+fn ateneo_with(config: Option<&Path>, args: &[&str], vars: &[(&str, &str)]) -> Output {
     let mut command = Command::new(env!("CARGO_BIN_EXE_ateneo"));
     for var in ATENEO_VARS {
         command.env_remove(var);
@@ -26,6 +32,7 @@ fn ateneo(config: Option<&Path>, args: &[&str]) -> Output {
     if let Some(config) = config {
         command.env("ATENEO_CONFIG", config);
     }
+    command.envs(vars.iter().copied());
     command.args(args).stdin(Stdio::null()).output().unwrap()
 }
 
@@ -103,6 +110,40 @@ fn init_without_terminal_explains_what_to_do() {
     assert!(!output.status.success());
     assert!(stderr(&output).contains("docker compose exec -it"));
     assert!(!path.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn init_in_git_bash_recommends_winpty() {
+    let path = temp_path("init-git-bash");
+
+    let output = ateneo_with(Some(&path), &["init"], &[("MSYSTEM", "MINGW64")]);
+
+    assert!(!output.status.success());
+    let text = stderr(&output);
+    assert!(text.contains("winpty ateneo init"), "{text}");
+    assert!(text.contains("Windows Terminal"));
+    assert!(!path.exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn config_in_git_bash_also_points_to_set() {
+    let output = ateneo_with(None, &["config"], &[("MSYSTEM", "MINGW64")]);
+
+    let text = stderr(&output);
+    assert!(text.contains("winpty ateneo config"), "{text}");
+    assert!(text.contains("config set"));
+}
+
+#[cfg(not(windows))]
+#[test]
+fn msystem_outside_windows_is_ignored() {
+    let path = temp_path("init-msystem-unix");
+
+    let output = ateneo_with(Some(&path), &["init"], &[("MSYSTEM", "MINGW64")]);
+
+    assert!(!stderr(&output).contains("winpty"));
 }
 
 #[test]

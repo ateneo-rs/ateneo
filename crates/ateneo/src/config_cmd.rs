@@ -16,7 +16,7 @@ use crate::exit::{Exit, Prompt, config_error};
 use crate::i18n::{t, tr};
 use crate::init::language_list;
 use crate::prompt;
-use crate::terminal::is_interactive;
+use crate::terminal::{self, is_interactive};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Target {
@@ -123,7 +123,10 @@ struct Context {
 
 pub async fn menu() -> Result<(), Exit> {
     if !is_interactive() {
-        return Err(Exit::Failed(t("config-no-terminal")));
+        return Err(Exit::Failed(terminal::with_reason(
+            "config",
+            t("config-no-terminal"),
+        )));
     }
     cliclack::intro(t("config-intro")).or_cancel()?;
     let context = match open().await {
@@ -209,7 +212,10 @@ pub async fn set(name: &str, raw: &str, yes: bool) -> Result<(), Exit> {
         ))
     })?;
     if !yes && !is_interactive() {
-        return Err(Exit::Failed(t("config-set-needs-yes")));
+        return Err(Exit::Failed(terminal::with_reason(
+            "config set",
+            t("config-set-needs-yes"),
+        )));
     }
 
     let context = open().await?;

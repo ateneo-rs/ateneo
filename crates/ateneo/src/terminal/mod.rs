@@ -8,6 +8,8 @@ mod windows;
 use std::io::{self, IsTerminal};
 use std::sync::OnceLock;
 
+use crate::i18n::tr;
+
 #[cfg(windows)]
 const ANCESTOR_LEVELS: usize = 5;
 const ISE: &str = "powershell_ise.exe";
@@ -135,6 +137,30 @@ pub fn mode() -> Mode {
 
 pub fn is_interactive() -> bool {
     !matches!(mode(), Mode::Automatic(_))
+}
+
+pub fn reason_message(reason: Reason, command: &str) -> Option<String> {
+    let id = match reason {
+        Reason::Ise => "no-terminal-ise",
+        Reason::WinRm => "no-terminal-winrm",
+        Reason::GitBash => "no-terminal-git-bash",
+        Reason::NoTerminal => return None,
+    };
+    Some(tr(id, &[("command", command.to_string())]))
+}
+
+pub fn no_terminal_message(command: &str) -> Option<String> {
+    match mode() {
+        Mode::Automatic(reason) => reason_message(reason, command),
+        _ => None,
+    }
+}
+
+pub fn with_reason(command: &str, message: String) -> String {
+    match no_terminal_message(command) {
+        Some(reason) => format!("{reason}\n{message}"),
+        None => message,
+    }
 }
 
 pub struct Setup {
@@ -466,6 +492,24 @@ mod tests {
         for (name, facts, mode, colors) in rows {
             assert_eq!(decide(&facts), Decision { mode, colors }, "{name}");
         }
+    }
+
+    #[test]
+    fn each_reason_explains_what_to_do() {
+        let ise = reason_message(Reason::Ise, "init").unwrap();
+        assert!(ise.contains("ISE"));
+        assert!(ise.contains("Windows Terminal"));
+        assert!(ise.contains("`ateneo init`"));
+
+        let winrm = reason_message(Reason::WinRm, "init").unwrap();
+        assert!(winrm.contains("Enter-PSSession"));
+        assert!(winrm.contains("SSH"));
+
+        let git_bash = reason_message(Reason::GitBash, "config").unwrap();
+        assert!(git_bash.contains("`winpty ateneo config`"));
+        assert!(git_bash.contains("Windows Terminal"));
+
+        assert_eq!(reason_message(Reason::NoTerminal, "init"), None);
     }
 
     #[test]

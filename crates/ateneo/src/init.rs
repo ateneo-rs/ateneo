@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use crate::exit::{Exit, Prompt, config_error, db_error, query_error};
 use crate::i18n::{t, tr};
 use crate::prompt::{self, Choice};
-use crate::terminal::is_interactive;
+use crate::terminal::{self, is_interactive};
 
 pub const INSTALLER_LANGUAGES: &[&str] = &["es"];
 const CONNECT_ATTEMPTS: u32 = 10;
@@ -51,7 +51,9 @@ pub async fn run() -> Result<(), Exit> {
         )));
     }
     if !is_interactive() {
-        return Err(Exit::Failed(t("init-no-terminal")));
+        return Err(Exit::Failed(
+            terminal::no_terminal_message("init").unwrap_or_else(|| t("init-no-terminal")),
+        ));
     }
 
     cliclack::intro(t("init-intro")).or_cancel()?;
