@@ -458,6 +458,38 @@ El modo automático necesita variables que todavía no existen: `ATENEO_SITE_LAN
   - `crates/ateneo/tests/consola.rs` (nuevo) y `tests/cli.rs`.
   - `.github/workflows/ci.yml`, que todavía no existe.
 
+## Riesgos por plataforma
+
+Problemas conocidos de cada sistema que pueden romper la instalación o el uso. Cada uno se resuelve dentro del orden de construcción, sin una etapa aparte.
+
+### Alto
+
+| Riesgo | Qué pasa | Plataforma | Solución | Paso |
+|---|---|---|---|---|
+| PostgreSQL 14 | Ubuntu 22.04 trae PostgreSQL 14, y Ateneo pide 15 o más | Ubuntu 22.04 | Se mantiene el mínimo en 15. `init` detecta la versión y explica cómo instalar una nueva desde el repositorio oficial de PostgreSQL (PGDG) | A4 y manual |
+| Error "peer" | Con `localhost` o sin host, libpq puede usar el socket Unix, y PostgreSQL rechaza al usuario con `Peer authentication failed` si no coincide con el usuario del sistema | Linux | `init` reconoce el error, explica qué significa y sugiere usar `127.0.0.1` para conectarse por TCP con contraseña | A4 |
+| Política de ejecución | PowerShell no deja correr `ateneo.ps1`, el lanzador que npm crea al instalar con `npm install -g` | Windows | El manual explica `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser`. En Windows se recomienda el binario o Docker en lugar de npm | Manual |
+| Rutas largas | Las rutas de más de 260 caracteres fallan en los programas que no las admiten. La biblioteca estándar de Rust ya agrega `\\?\` a las rutas largas, pero otras herramientas no lo hacen | Windows | Manifiesto `longPathAware` en el binario (sirve solo si `LongPathsEnabled` está activo en el registro), rutas OCFL cortas y aviso en `status` si la carpeta de datos deja poco margen | storage y distribución |
+| Nombres reservados | Windows no acepta archivos llamados `CON`, `PRN`, `AUX`, `NUL`, `COM1` a `COM9` o `LPT1` a `LPT9` (con cualquier extensión), ni nombres que terminan en espacio o en punto | Windows | Los archivos se guardan con nombres internos seguros. El nombre original queda solo como metadato y se usa al descargar | storage |
+| Antivirus | El antivirus, o el indexador de Windows, abre el archivo recién escrito y el cambio de nombre falla con "acceso denegado" | Windows | Reintentos con espera creciente, verificación de la suma después de renombrar y un error claro si sigue fallando. Lo mismo en Tantivy, que renombra archivos al confirmar | storage y search |
+
+### Medio
+
+| Riesgo | Qué pasa | Plataforma | Solución | Paso |
+|---|---|---|---|---|
+| GLIBC antiguo | Un binario compilado con un GLIBC nuevo no arranca en distribuciones antiguas (`GLIBC_2.xx not found`) | Linux | Binarios estáticos con musl | Distribución |
+| Demasiados archivos abiertos | Tantivy abre un archivo por cada parte de cada segmento y puede superar el límite (`Too many open files`) | Linux y macOS | `LimitNOFILE` en el servicio de systemd, el límite actual en `status` y fusión de segmentos | search y distribución |
+| SELinux | Con SELinux, el contenedor no puede leer ni escribir en una carpeta montada del equipo (`Permission denied`) | Fedora, RHEL y derivadas con Docker o Podman | Volúmenes con nombre en el `compose.yaml`. El manual explica `:Z` para quien monte una carpeta propia | Distribución y manual |
+| Sin tzdata | Las imágenes mínimas (Alpine, distroless, scratch) no traen las zonas horarias, y `TZ` no tiene efecto | Docker | La imagen de Ateneo incluye tzdata | Distribución |
+| CRLF en migraciones | sqlx guarda la suma de cada migración. Si Git las convierte a CRLF en Windows, la suma cambia y sqlx dice que una migración aplicada fue modificada | Windows | `.gitattributes` con `* text=auto eol=lf` (ya está) | A1 |
+
+### Bajo
+
+| Riesgo | Qué pasa | Plataforma | Solución | Paso |
+|---|---|---|---|---|
+| Permisos de `ateneo.toml` | En Windows el archivo hereda los permisos de la carpeta, y otros usuarios del equipo pueden leer la contraseña de la base | Windows | `init` y `config set` dejan permisos (ACL) solo para el usuario actual. `status` avisa si otros pueden leerlo | A6 |
+| Comillas en PowerShell | PowerShell interpreta `&` y `;` dentro de una URL sin comillas, y en la 5.1 `curl` es otro comando (`Invoke-WebRequest`) | Windows | El manual pone los ejemplos entre comillas simples y usa `curl.exe` | Manual |
+
 ## Orden de construcción
 
 Cada paso deja algo que funciona y se puede probar antes del siguiente.
@@ -466,13 +498,21 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente.
 |---|---|---|
 | 1 | `config` y `db` | Lectura de `ateneo.toml`, conexión y migraciones centrales |
 | 2 | Binario con `init`, `config`, `config set` y `status` | Instalación por consola y primer informe de salud |
+| A1 | `.gitattributes` | LF en todos los archivos de texto (hecho, ya estaba desde `935b32a`) |
+| A2 | Regla de dependencias en `CLAUDE.md` | Hecho |
+| A3 | CI en Linux, Windows y macOS | fmt, clippy, pruebas con PostgreSQL, cargo-deny, revisión de SPDX y DCO |
+| A4 | Mensajes de `init` para PostgreSQL | Explicación con PostgreSQL menor que 15 y con el error "peer" |
+| A5 | Detección de terminal | Modos completo, sencillo, ASCII y automático; ISE, WinRM y Git Bash; pruebas de `init` con portable-pty y vt100 (ver "Consola en distintos entornos") |
+| A6 | Permisos de `ateneo.toml` en Windows | ACL solo para el usuario actual y aviso en `status` |
 | 3 | `auth`, con `admin create` y `admin reset` | Super admin, sesiones, roles y 2FA |
 | 4 | `module` y `jobs` | `trait Module`, `module_migrations`, cola con trabajadores |
-| 5 | `storage` y `text` | Archivos en OCFL y texto de cada página en `file_texts` |
+| 5 | `storage` y `text` | Archivos en OCFL y texto de cada página en `file_texts`. Nombres internos seguros, rutas cortas, reintentos y verificación al renombrar, y aviso de rutas largas en `status` |
 | 6 | `items` y `ark` | Obras con su ARK y su resolución |
 | 7 | API y panel | Panel incluido en el binario, depósito desde el panel |
-| 8 | `search` y `reindex` | Índice Tantivy y `ateneo reindex` |
+| 8 | `search` y `reindex` | Índice Tantivy y `ateneo reindex`. Reintentos al renombrar, fusión de segmentos y límite de archivos abiertos en `status` |
 | 9 | Sitio público | Portada, colecciones, ficha de obra, búsqueda |
 | 10 | OAI-PMH | Cosecha con `dc.identifier` = ARK |
 | 11 | `backup now` | Respaldo local sin cifrar con aviso |
 | 12 | `ateneo-mod-ai` | Módulo vacío registrado y visible en Módulos |
+| D | Distribución, antes de publicar la 0.1 | Binarios musl; binario de Windows con manifiesto `longPathAware`; imagen Docker con tzdata, `TZ` y volúmenes con nombre; servicio systemd con `LimitNOFILE` |
+| M | Manual de instalación | PGDG en Ubuntu 22.04; política de ejecución para npm; PowerShell normal o Windows Terminal (no ISE ni `Enter-PSSession`); comillas y `curl.exe`; UTF-8 al redirigir la salida; `:Z` con SELinux |
