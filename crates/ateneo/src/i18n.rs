@@ -74,6 +74,27 @@ mod tests {
     }
 
     #[test]
+    fn every_message_has_a_space_after_the_equals_sign() {
+        let locales = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales/es");
+        let mut wrong = Vec::new();
+        for entry in fs::read_dir(locales).unwrap() {
+            let path = entry.unwrap().path();
+            let text = fs::read_to_string(&path).unwrap();
+            for (number, line) in text.lines().enumerate() {
+                if let Some((id, value)) = line.split_once(" =")
+                    && !id.is_empty()
+                    && id.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+                    && !value.is_empty()
+                    && !value.starts_with(' ')
+                {
+                    wrong.push(format!("{}:{}: {line}", path.display(), number + 1));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
     fn every_message_resolves() {
         for id in defined_ids() {
             assert!(!t(&id).is_empty(), "{id}");
