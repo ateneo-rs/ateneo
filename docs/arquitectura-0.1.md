@@ -273,6 +273,7 @@ confidence-threshold = 0.93
 
 [advisories]
 yanked = "deny"
+unmaintained = "all"
 
 [bans]
 multiple-versions = "warn"
@@ -284,6 +285,25 @@ unknown-git = "deny"
 ```
 
 Solo se permiten licencias compatibles con AGPL-3.0-or-later. Quedan fuera GPL-2.0-only, SSPL, BUSL y los crates sin licencia. Una licencia nueva (por ejemplo, OpenSSL) se agrega solo después de revisarla.
+
+`unmaintained = "all"` hace fallar el CI si RustSec marca como abandonada cualquier dependencia, directa o indirecta. El valor por defecto de cargo-deny (`"workspace"`) solo revisa las directas. Si una dependencia indirecta queda marcada y todavía no hay reemplazo, se agrega su aviso a `ignore` con una nota en "Revisión de dependencias". El archivo `deny.toml` se crea con el CI (paso A3).
+
+## Revisión de dependencias
+
+- **Cuándo:** antes de publicar cada versión de Ateneo.
+- **Qué se revisa:** las dependencias sin versiones nuevas en más de un año, directas o solo de pruebas. Para cada una:
+  - si sigue funcionando con nuestras versiones de Rust y de los sistemas;
+  - si su repositorio sigue activo;
+  - si tiene avisos de RustSec;
+  - si hay una alternativa mejor.
+- **El criterio** es la regla de dependencias de `CLAUDE.md`: con versiones en el último año, o estable, de un equipo reconocido, con repositorio activo y sin avisos abiertos. Las dependencias solo de pruebas pueden ser más flexibles.
+- **El resultado** se anota en la tabla con la fecha. Una dependencia que deja de cumplir se reemplaza, o se pasa a código propio, antes de publicar.
+
+| Fecha | Librería | Uso | Última versión | Repositorio | Avisos | Alternativa | Resultado |
+|---|---|---|---|---|---|---|---|
+| 2026-11-29 | anstyle-query | Detección de color (paso A5) | 1.1.5 (2025-11-13) | rust-cli/anstyle, del equipo de clap. Activo: el mismo repositorio publicó anstream 1.0.0 (2026-02-11) y colorchoice 1.0.5 (2026-03-13) | Ninguno en rustsec.org | Leer las variables con código propio (unas 20 líneas) | Cumple: estable, de un equipo reconocido y con repositorio activo. Se usa |
+| 2026-11-29 | portable-pty | Pruebas de `init` en una terminal falsa (paso A5), solo de pruebas | 0.9.0 (2025-02-11) | wezterm/wezterm. Con cambios en 2026 (nixpkgs empaqueta versiones del 17 de enero y del 31 de marzo), aunque no publica el crate desde 2025 | Ninguno en rustsec.org; sus dependencias se confirman con cargo-deny en A3 | pty-process (Unix, 0.5.4 de 2026-10-19) más ConPTY propio con windows-sys | Cumple como dependencia de pruebas: no llega al binario, es la única que funciona igual en los tres sistemas y la probamos con `init` real. Se vuelve a revisar en la 0.2 |
+| 2026-11-29 | windows-sys | API de Windows (VT, consola, procesos) | 0.61.2 (2025-10-06) | microsoft/windows-rs, de Microsoft | Ninguno | No hay: es la forma oficial de llamar a la API de Windows | Cumple: estable y de Microsoft. Ya es dependencia directa |
 
 ## Consola en distintos entornos
 
