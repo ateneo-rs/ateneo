@@ -52,6 +52,8 @@ CI runs these on every push and pull request. You can run them locally first:
     bash scripts/check-spdx.sh
     bash scripts/check-commits.sh origin/main..HEAD
 
+On Windows, run the scripts in `scripts/` from Git Bash, not from PowerShell: there `bash` opens WSL instead of Git Bash.
+
 CI also runs `cargo deny check` with the rules in `deny.toml`.
 
 ## Security
