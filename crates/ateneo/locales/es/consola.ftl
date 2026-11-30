@@ -69,6 +69,7 @@ reason-not-a-number = «{ $value }» no es un número válido
 reason-port-range = debe ser un número entre 1 y 65535
 reason-no-connections = debe ser al menos 1
 reason-not-postgres = debe empezar con postgres:// o postgresql://
+reason-unknown-language = «{ $value }» no es un idioma disponible. Idiomas: { $options }
 
 db-error-credentials = El usuario o la contraseña de PostgreSQL no son correctos.
 db-error-peer =

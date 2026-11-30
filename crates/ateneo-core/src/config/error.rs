@@ -72,6 +72,7 @@ pub enum InvalidReason {
     PortOutOfRange,
     NoConnections,
     NotPostgres,
+    UnknownLanguage(String),
 }
 
 impl fmt::Display for InvalidReason {
@@ -90,6 +91,7 @@ impl fmt::Display for InvalidReason {
             Self::PortOutOfRange => write!(f, "debe ser un número entre 1 y 65535"),
             Self::NoConnections => write!(f, "debe ser al menos 1"),
             Self::NotPostgres => write!(f, "debe empezar con postgres:// o postgresql://"),
+            Self::UnknownLanguage(value) => write!(f, "«{value}» no es un idioma disponible"),
         }
     }
 }

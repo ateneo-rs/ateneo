@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ateneo_core::config::{Config, ConfigError};
+use ateneo_core::config::{self, Config, ConfigError, InvalidReason, Timezone, TimezoneSource};
 
 const FULL: &str = r#"
 domain = "repositorio.demo.edu.ec"
@@ -229,4 +229,68 @@ fn debug_output_hides_the_database_url() {
     let config = parse(FULL, &[]).unwrap();
 
     assert!(!format!("{config:?}").contains("secreto"));
+}
+
+#[test]
+fn site_language_defaults_to_spanish() {
+    assert_eq!(config::site_language_from_env(env(&[])).unwrap(), "es");
+    assert_eq!(
+        config::site_language_from_env(env(&[("ATENEO_SITE_LANGUAGE", "  ")])).unwrap(),
+        "es"
+    );
+    assert_eq!(
+        config::site_language_from_env(env(&[("ATENEO_SITE_LANGUAGE", "es")])).unwrap(),
+        "es"
+    );
+}
+
+#[test]
+fn site_language_rejects_unknown_codes() {
+    let err = config::site_language_from_env(env(&[("ATENEO_SITE_LANGUAGE", "xx")])).unwrap_err();
+
+    assert!(matches!(
+        err,
+        ConfigError::Invalid {
+            key: "ATENEO_SITE_LANGUAGE",
+            reason: InvalidReason::UnknownLanguage(ref code),
+        } if code == "xx"
+    ));
+}
+
+#[test]
+fn timezone_comes_from_the_variable_then_the_system_then_utc() {
+    let rows = [
+        (
+            &[("ATENEO_TIMEZONE", "America/Guayaquil")][..],
+            Some("Europe/Madrid"),
+            "America/Guayaquil",
+            TimezoneSource::Environment,
+        ),
+        (
+            &[][..],
+            Some("Europe/Madrid"),
+            "Europe/Madrid",
+            TimezoneSource::System,
+        ),
+        (
+            &[("ATENEO_TIMEZONE", "")][..],
+            Some("Europe/Madrid"),
+            "Europe/Madrid",
+            TimezoneSource::System,
+        ),
+        (&[][..], None, "UTC", TimezoneSource::Fallback),
+        (&[][..], Some(" "), "UTC", TimezoneSource::Fallback),
+    ];
+
+    for (vars, detected, name, source) in rows {
+        let zone = config::timezone_from_env(env(vars), detected.map(str::to_string));
+        assert_eq!(
+            zone,
+            Timezone {
+                name: name.to_string(),
+                source
+            },
+            "{vars:?} {detected:?}"
+        );
+    }
 }

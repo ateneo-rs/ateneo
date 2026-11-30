@@ -13,6 +13,8 @@ use std::str::FromStr;
 
 use serde::Deserialize;
 
+use crate::settings;
+
 pub use error::{ConfigError, InvalidReason};
 pub use file::{Edit, FileKey, NewConfig, create_new, current_value, prepare_edit, replace};
 pub use url::{DEFAULT_DATABASE_PORT, DatabaseParts, redact_url, validate_host, validate_name};
@@ -29,6 +31,63 @@ pub const ENV_DATA_DIR: &str = "ATENEO_DATA_DIR";
 pub const ENV_DATABASE_URL: &str = "ATENEO_DATABASE_URL";
 pub const ENV_DATABASE_URL_FILE: &str = "ATENEO_DATABASE_URL_FILE";
 pub const ENV_DATABASE_MAX_CONNECTIONS: &str = "ATENEO_DATABASE_MAX_CONNECTIONS";
+pub const ENV_SITE_LANGUAGE: &str = "ATENEO_SITE_LANGUAGE";
+pub const ENV_TIMEZONE: &str = "ATENEO_TIMEZONE";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TimezoneSource {
+    Environment,
+    System,
+    Fallback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Timezone {
+    pub name: String,
+    pub source: TimezoneSource,
+}
+
+fn non_empty(value: Option<String>) -> Option<String> {
+    value
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+pub fn site_language_from_env(env: impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
+    let Some(code) = non_empty(env(ENV_SITE_LANGUAGE)) else {
+        return Ok(settings::DEFAULT_SITE_LANGUAGE.to_string());
+    };
+    if settings::is_site_language(&code) {
+        Ok(code)
+    } else {
+        Err(ConfigError::Invalid {
+            key: ENV_SITE_LANGUAGE,
+            reason: InvalidReason::UnknownLanguage(code),
+        })
+    }
+}
+
+pub fn timezone_from_env(
+    env: impl Fn(&str) -> Option<String>,
+    detected: Option<String>,
+) -> Timezone {
+    if let Some(name) = non_empty(env(ENV_TIMEZONE)) {
+        return Timezone {
+            name,
+            source: TimezoneSource::Environment,
+        };
+    }
+    match non_empty(detected) {
+        Some(name) => Timezone {
+            name,
+            source: TimezoneSource::System,
+        },
+        None => Timezone {
+            name: settings::DEFAULT_TIMEZONE.to_string(),
+            source: TimezoneSource::Fallback,
+        },
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {

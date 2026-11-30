@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ateneo_core::config::{ConfigError, InvalidReason};
 use ateneo_core::db::{ConnectProblem, DbError};
+use ateneo_core::settings;
 
 use crate::i18n::{t, tr};
 
@@ -150,6 +151,16 @@ pub fn invalid_reason(reason: &InvalidReason) -> String {
         InvalidReason::PortOutOfRange => t("reason-port-range"),
         InvalidReason::NoConnections => t("reason-no-connections"),
         InvalidReason::NotPostgres => t("reason-not-postgres"),
+        InvalidReason::UnknownLanguage(value) => tr(
+            "reason-unknown-language",
+            &[
+                ("value", value.to_string()),
+                (
+                    "options",
+                    crate::init::language_list(settings::SITE_LANGUAGES),
+                ),
+            ],
+        ),
     }
 }
 
