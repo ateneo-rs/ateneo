@@ -118,6 +118,48 @@ jobs:
       - name: cargo test
         run: cargo test --workspace
 
+  consola-linux:
+    name: consola (Linux, PostgreSQL 17)
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ateneo
+          POSTGRES_PASSWORD: ateneo
+          POSTGRES_DB: ateneo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ateneo -d ateneo"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: cargo test consola
+        run: cargo test -p ateneo --test consola -- --ignored
+
+  consola:
+    name: consola (${{ matrix.os }}, sin PostgreSQL)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: cargo test consola
+        run: cargo test -p ateneo --test consola -- --ignored --skip full_install_in_a_terminal
+
   deny:
     name: cargo-deny
     runs-on: ubuntu-24.04
