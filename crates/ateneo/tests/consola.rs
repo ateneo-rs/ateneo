@@ -330,6 +330,8 @@ fn full_mode_draws_the_frame_with_colors() {
     let mut session = Session::start("completo", &["init"], &[]);
 
     session.wait_for("Idioma del instalador");
+    assert!(session.contents().contains("Español"));
+    assert!(!session.contents().contains("Escribir otro"));
     session.type_line("");
     session.wait_for("Dominio del repositorio");
 
@@ -350,6 +352,7 @@ fn check_plain_mode(name: &str, args: &[&str], vars: &[(&str, &str)]) {
 
     session.wait_for("Escribe el número de la opción");
     assert!(session.contents().contains("  1. Español"));
+    assert!(!session.contents().contains("Escribir otro"));
     session.type_line("1");
     session.wait_for("Dominio del repositorio (por ejemplo");
     session.type_line("repositorio.ejemplo.edu");

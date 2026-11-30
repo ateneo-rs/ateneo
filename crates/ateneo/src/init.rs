@@ -212,25 +212,10 @@ fn language_choices(available: &[&'static str], detected: Option<&str>) -> Vec<C
 
 fn ask_language(
     prompt_id: &str,
-    available: &'static [&'static str],
+    available: &[&'static str],
     detected: Option<&str>,
 ) -> Result<String, Exit> {
-    if let Some(code) = prompt::choose(&t(prompt_id), language_choices(available, detected))? {
-        return Ok(code);
-    }
-    prompt::text(&t(prompt_id), &t("language-example"), None, move |value| {
-        supported_language(value.trim(), available)
-            .map(str::to_string)
-            .ok_or_else(|| {
-                tr(
-                    "language-unavailable",
-                    &[
-                        ("value", value.trim().to_string()),
-                        ("options", language_list(available)),
-                    ],
-                )
-            })
-    })
+    prompt::select(&t(prompt_id), language_choices(available, detected))
 }
 
 pub fn language_list(available: &[&str]) -> String {

@@ -15,7 +15,6 @@ hint-detected = detectado
 field-required = Este campo es obligatorio.
 language-es = Español
 language-example = es
-language-unavailable = «{ $value }» no es un idioma disponible. Idiomas: { $options }.
 no-terminal-ise = `ateneo { $command }` no funciona en PowerShell ISE, porque ISE no es una consola real. Abre PowerShell normal o Windows Terminal.
 no-terminal-winrm = `ateneo { $command }` no funciona dentro de Enter-PSSession, porque las sesiones remotas de PowerShell no tienen consola. Conéctate al servidor por SSH.
 no-terminal-git-bash = `ateneo { $command }` no puede preguntar en la ventana de Git Bash (mintty), porque no es una consola de Windows. Usa `winpty ateneo { $command }` o abre Git Bash dentro de Windows Terminal.
