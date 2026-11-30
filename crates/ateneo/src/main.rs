@@ -22,6 +22,7 @@ async fn main() -> ExitCode {
         Ok(matches) => matches,
         Err(err) => {
             let _ = err.print();
+            #[cfg(windows)]
             drop(console);
             return ExitCode::from(u8::try_from(err.exit_code()).unwrap_or(1));
         }
