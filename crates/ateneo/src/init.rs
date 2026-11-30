@@ -218,11 +218,21 @@ async fn connect() -> Result<(PgPool, Database), Exit> {
 }
 
 fn after_failure(address: Address) -> Result<Option<Address>, Exit> {
-    let next = cliclack::select(t("init-db-failed-next"))
-        .item(AfterFailure::Retry, t("init-db-retry"), "")
-        .item(AfterFailure::OtherServer, t("init-db-other-server"), "")
-        .interact()
-        .or_cancel()?;
+    let next = prompt::select(
+        &t("init-db-failed-next"),
+        vec![
+            Choice {
+                value: AfterFailure::Retry,
+                label: t("init-db-retry"),
+                hint: String::new(),
+            },
+            Choice {
+                value: AfterFailure::OtherServer,
+                label: t("init-db-other-server"),
+                hint: String::new(),
+            },
+        ],
+    )?;
     Ok(match next {
         AfterFailure::Retry => Some(address),
         AfterFailure::OtherServer => None,

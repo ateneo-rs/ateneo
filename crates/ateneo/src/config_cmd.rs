@@ -135,12 +135,16 @@ pub async fn menu() -> Result<(), Exit> {
         Err(other) => return Err(other),
     };
 
-    let mut select = cliclack::select(t("config-choose"));
+    let mut choices = Vec::new();
     for target in Target::all() {
         let current = current(&context, target).await?;
-        select = select.item(target, target.label(), target.show(current.as_deref()));
+        choices.push(prompt::Choice {
+            value: target,
+            label: target.label(),
+            hint: target.show(current.as_deref()),
+        });
     }
-    let target = select.interact().or_cancel()?;
+    let target = prompt::select(&t("config-choose"), choices)?;
     let current = current(&context, target).await?;
 
     let keep = current
