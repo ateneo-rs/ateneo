@@ -607,6 +607,18 @@ mod tests {
     }
 
     #[test]
+    fn old_server_message_explains_how_to_install_from_pgdg() {
+        let message = incompatible(&Incompatible::OldServer {
+            version: "14.12".into(),
+        });
+
+        assert!(message.contains("PGDG"));
+        assert!(message.contains("sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh"));
+        assert!(message.contains("\n  sudo apt install -y postgresql-17\n"));
+        assert!(message.contains("https://www.postgresql.org/download/"));
+    }
+
+    #[test]
     fn foreign_tables_message_lists_only_a_few() {
         let tables: Vec<String> = (1..=8).map(|n| format!("public.tabla{n}")).collect();
 

@@ -77,7 +77,15 @@ init-db-failed-next = ¿Qué quieres hacer?
 init-db-retry = Volver a intentar
 init-db-other-server = Usar otro servidor
 init-db-gave-up = No se pudo conectar a PostgreSQL con ATENEO_DATABASE_URL. No se escribió nada; revisa la base y vuelve a ejecutar `ateneo init`.
-init-db-old-server = Este servidor tiene PostgreSQL { $version } y Ateneo necesita la versión { $minimum } o más nueva.
+init-db-old-server =
+    Este servidor tiene PostgreSQL { $version } y Ateneo necesita la versión { $minimum } o más nueva.
+    Puedes instalar una versión nueva desde el repositorio oficial de PostgreSQL (PGDG).
+    En Ubuntu y Debian:
+      sudo apt install -y postgresql-common
+      sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+      sudo apt install -y postgresql-17
+    Si la versión anterior sigue instalada, la nueva usa otro puerto (por lo general 5433). `pg_lsclusters` muestra el puerto de cada versión.
+    En otros sistemas, sigue las instrucciones de https://www.postgresql.org/download/
 init-db-foreign-tables = La base de datos ya tiene tablas que no son de Ateneo ({ $tables }). Usa una base vacía para no mezclarlas.
 init-db-foreign-more = y { $count } más
 init-db-stopped = La instalación se detuvo y no se escribió nada. Corrige la base y vuelve a ejecutar `ateneo init`.
