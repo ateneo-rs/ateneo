@@ -281,6 +281,7 @@ fn stops_listing(problem: Option<ConnectProblem>) -> bool {
             ConnectProblem::BadCredentials
                 | ConnectProblem::PeerAuthentication
                 | ConnectProblem::NoServer
+                | ConnectProblem::ConnectionLost
                 | ConnectProblem::Timeout
         )
     )
@@ -717,6 +718,7 @@ mod tests {
         assert!(stops_listing(Some(ConnectProblem::BadCredentials)));
         assert!(stops_listing(Some(ConnectProblem::PeerAuthentication)));
         assert!(stops_listing(Some(ConnectProblem::NoServer)));
+        assert!(stops_listing(Some(ConnectProblem::ConnectionLost)));
         assert!(stops_listing(Some(ConnectProblem::Timeout)));
         assert!(!stops_listing(Some(ConnectProblem::DatabaseMissing)));
         assert!(!stops_listing(Some(ConnectProblem::Other)));
@@ -738,6 +740,15 @@ mod tests {
         assert!(message.contains("Peer authentication failed"));
         assert!(message.contains("contraseña"));
         assert!(message.contains("127.0.0.1"));
+    }
+
+    #[test]
+    fn connection_lost_message_says_what_to_do() {
+        let message = crate::exit::connect_problem(ConnectProblem::ConnectionLost);
+
+        assert!(message.contains("Vuelve a intentarlo"));
+        assert!(message.contains("registro (log) de PostgreSQL"));
+        assert_ne!(message, t("db-error-no-server"));
     }
 
     #[test]

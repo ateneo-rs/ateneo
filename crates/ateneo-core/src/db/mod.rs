@@ -39,6 +39,7 @@ pub enum ConnectProblem {
     BadCredentials,
     PeerAuthentication,
     NoServer,
+    ConnectionLost,
     DatabaseMissing,
     Timeout,
     Other,
@@ -58,9 +59,19 @@ pub fn connect_problem(err: &sqlx::Error) -> ConnectProblem {
     match err {
         sqlx::Error::Database(db) => server_problem(db.code().as_deref(), db.message()),
         sqlx::Error::PoolTimedOut => ConnectProblem::Timeout,
-        sqlx::Error::Io(io) if io.kind() == io::ErrorKind::TimedOut => ConnectProblem::Timeout,
-        sqlx::Error::Io(_) => ConnectProblem::NoServer,
+        sqlx::Error::Io(io) => io_problem(io.kind()),
         _ => ConnectProblem::Other,
+    }
+}
+
+fn io_problem(kind: io::ErrorKind) -> ConnectProblem {
+    match kind {
+        io::ErrorKind::TimedOut => ConnectProblem::Timeout,
+        io::ErrorKind::ConnectionReset
+        | io::ErrorKind::ConnectionAborted
+        | io::ErrorKind::UnexpectedEof
+        | io::ErrorKind::BrokenPipe => ConnectProblem::ConnectionLost,
+        _ => ConnectProblem::NoServer,
     }
 }
 
@@ -98,7 +109,18 @@ fn options(url: &str) -> Result<PgConnectOptions, DbError> {
     Ok(options.disable_statement_logging())
 }
 
+fn worth_one_more_try(err: &DbError) -> bool {
+    err.problem() == Some(ConnectProblem::ConnectionLost)
+}
+
 async fn connect_once(options: &PgConnectOptions) -> Result<PgConnection, DbError> {
+    match try_connect(options).await {
+        Err(err) if worth_one_more_try(&err) => try_connect(options).await,
+        result => result,
+    }
+}
+
+async fn try_connect(options: &PgConnectOptions) -> Result<PgConnection, DbError> {
     match tokio::time::timeout(ACQUIRE_TIMEOUT, PgConnection::connect_with(options)).await {
         Err(_) => Err(DbError::ConnectTimeout),
         Ok(Err(err)) => Err(DbError::Connect(err)),
@@ -152,4 +174,26 @@ pub fn is_listening(host: &str, port: u16, timeout: Duration) -> bool {
         .collect::<Vec<SocketAddr>>()
         .iter()
         .any(|address| TcpStream::connect_timeout(address, timeout).is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn io_error(kind: io::ErrorKind) -> DbError {
+        DbError::Connect(sqlx::Error::Io(io::Error::from(kind)))
+    }
+
+    #[test]
+    fn retries_once_only_when_the_connection_was_cut() {
+        assert!(worth_one_more_try(&io_error(
+            io::ErrorKind::ConnectionReset
+        )));
+        assert!(worth_one_more_try(&io_error(io::ErrorKind::UnexpectedEof)));
+        assert!(!worth_one_more_try(&io_error(
+            io::ErrorKind::ConnectionRefused
+        )));
+        assert!(!worth_one_more_try(&io_error(io::ErrorKind::TimedOut)));
+        assert!(!worth_one_more_try(&DbError::ConnectTimeout));
+    }
 }

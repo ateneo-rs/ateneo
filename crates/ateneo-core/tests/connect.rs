@@ -24,15 +24,23 @@ fn parts_from_env() -> DatabaseParts {
     }
 }
 
-async fn problem(parts: &DatabaseParts) -> Option<ConnectProblem> {
+fn outcome<T>(result: Result<T, DbError>) -> (Option<ConnectProblem>, String) {
+    match result {
+        Ok(_) => (None, "conectó sin error".into()),
+        Err(err) => (err.problem(), format!("error de sqlx: {err:?}")),
+    }
+}
+
+async fn problem(parts: &DatabaseParts) -> (Option<ConnectProblem>, String) {
     let config = DatabaseConfig {
         url: parts.to_url(),
         max_connections: 1,
     };
-    db::connect(&config)
-        .await
-        .err()
-        .and_then(|err| err.problem())
+    outcome(db::connect(&config).await)
+}
+
+async fn listing_problem(parts: &DatabaseParts) -> (Option<ConnectProblem>, String) {
+    outcome(db::list_databases(parts).await)
 }
 
 #[test]
@@ -119,7 +127,8 @@ fn validates_hosts() {
 async fn connects_with_parts() {
     let parts = parts_from_env();
 
-    assert_eq!(problem(&parts).await, None);
+    let (problem, detail) = problem(&parts).await;
+    assert_eq!(problem, None, "{detail}");
 }
 
 #[tokio::test]
@@ -127,7 +136,8 @@ async fn reports_wrong_password() {
     let mut parts = parts_from_env();
     parts.password = "incorrecta".into();
 
-    assert_eq!(problem(&parts).await, Some(ConnectProblem::BadCredentials));
+    let (problem, detail) = problem(&parts).await;
+    assert_eq!(problem, Some(ConnectProblem::BadCredentials), "{detail}");
 }
 
 #[tokio::test]
@@ -135,7 +145,8 @@ async fn reports_missing_database() {
     let mut parts = parts_from_env();
     parts.database = "ateneo_no_existe".into();
 
-    assert_eq!(problem(&parts).await, Some(ConnectProblem::DatabaseMissing));
+    let (problem, detail) = problem(&parts).await;
+    assert_eq!(problem, Some(ConnectProblem::DatabaseMissing), "{detail}");
 }
 
 #[tokio::test]
@@ -144,7 +155,8 @@ async fn reports_no_server() {
     parts.host = "127.0.0.1".into();
     parts.port = 1;
 
-    assert_eq!(problem(&parts).await, Some(ConnectProblem::NoServer));
+    let (problem, detail) = problem(&parts).await;
+    assert_eq!(problem, Some(ConnectProblem::NoServer), "{detail}");
 }
 
 #[tokio::test]
@@ -170,12 +182,8 @@ async fn listing_reports_wrong_password() {
     parts.database = "postgres".into();
     parts.password = "incorrecta".into();
 
-    let problem = db::list_databases(&parts)
-        .await
-        .err()
-        .and_then(|err| err.problem());
-
-    assert_eq!(problem, Some(ConnectProblem::BadCredentials));
+    let (problem, detail) = listing_problem(&parts).await;
+    assert_eq!(problem, Some(ConnectProblem::BadCredentials), "{detail}");
 }
 
 #[tokio::test]
@@ -183,12 +191,31 @@ async fn listing_reports_missing_maintenance_database() {
     let mut parts = parts_from_env();
     parts.database = "ateneo_no_existe".into();
 
-    let problem = db::list_databases(&parts)
-        .await
-        .err()
-        .and_then(|err| err.problem());
+    let (problem, detail) = listing_problem(&parts).await;
+    assert_eq!(problem, Some(ConnectProblem::DatabaseMissing), "{detail}");
+}
 
-    assert_eq!(problem, Some(ConnectProblem::DatabaseMissing));
+#[test]
+fn a_cut_connection_is_not_reported_as_no_server() {
+    let io_problem = |kind| db::connect_problem(&sqlx::Error::Io(io::Error::from(kind)));
+
+    for kind in [
+        io::ErrorKind::ConnectionReset,
+        io::ErrorKind::ConnectionAborted,
+        io::ErrorKind::UnexpectedEof,
+        io::ErrorKind::BrokenPipe,
+    ] {
+        assert_eq!(io_problem(kind), ConnectProblem::ConnectionLost, "{kind:?}");
+    }
+    for kind in [
+        io::ErrorKind::ConnectionRefused,
+        io::ErrorKind::HostUnreachable,
+        io::ErrorKind::NetworkUnreachable,
+        io::ErrorKind::AddrNotAvailable,
+        io::ErrorKind::NotFound,
+    ] {
+        assert_eq!(io_problem(kind), ConnectProblem::NoServer, "{kind:?}");
+    }
 }
 
 #[test]
