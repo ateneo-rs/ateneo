@@ -89,11 +89,12 @@ struct Change {
     old: Option<String>,
     new: String,
     apply: Apply,
+    confirms_pending: bool,
 }
 
 impl Change {
     fn changes(&self) -> bool {
-        self.old.as_deref() != Some(self.new.as_str())
+        self.confirms_pending || self.old.as_deref() != Some(self.new.as_str())
     }
 
     fn lines(&self) -> String {
@@ -278,6 +279,7 @@ async fn prepare(context: &Context, target: Target, raw: &str) -> Result<Change,
                 old: edit.old.clone(),
                 new: edit.new.clone(),
                 apply: Apply::File(edit),
+                confirms_pending: false,
             })
         }
         Target::Setting(key) => {
@@ -289,11 +291,14 @@ async fn prepare(context: &Context, target: Target, raw: &str) -> Result<Change,
             if !valid {
                 return Err(Exit::Failed(invalid_setting(key, &value)));
             }
+            let confirms_pending = key == SettingKey::SiteTimezone
+                && settings::timezone_pending(&context.pool).await?;
             Ok(Change {
                 target,
                 old: settings::get_text(&context.pool, key.name()).await?,
                 new: value.clone(),
                 apply: Apply::Setting(value),
+                confirms_pending,
             })
         }
     }
@@ -327,6 +332,9 @@ async fn apply(context: &Context, change: Change) -> Result<(), Exit> {
         Apply::Setting(value) => {
             let mut tx = context.pool.begin().await?;
             settings::set(&mut *tx, change.target.name(), &json!(value)).await?;
+            if change.target == Target::Setting(SettingKey::SiteTimezone) {
+                settings::delete(&mut *tx, settings::SITE_TIMEZONE_PENDING).await?;
+            }
             audit::record(&mut *tx, &entry("setting")).await?;
             tx.commit().await?;
             Ok(())

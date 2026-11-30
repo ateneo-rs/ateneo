@@ -7,6 +7,7 @@ use sqlx::PgExecutor;
 pub const SITE_LANGUAGE: &str = "site.language";
 pub const SITE_TIMEZONE: &str = "site.timezone";
 pub const SITE_STATE: &str = "site.state";
+pub const SITE_TIMEZONE_PENDING: &str = "site.timezone_pending";
 
 pub const SITE_LANGUAGES: &[&str] = &["es"];
 pub const DEFAULT_SITE_LANGUAGE: &str = "es";
@@ -90,4 +91,16 @@ pub async fn set<'e>(executor: impl PgExecutor<'e>, key: &str, value: &Value) ->
     .execute(executor)
     .await?;
     Ok(())
+}
+
+pub async fn delete<'e>(executor: impl PgExecutor<'e>, key: &str) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM settings WHERE key = $1")
+        .bind(key)
+        .execute(executor)
+        .await?;
+    Ok(())
+}
+
+pub async fn timezone_pending<'e>(executor: impl PgExecutor<'e>) -> sqlx::Result<bool> {
+    Ok(get(executor, SITE_TIMEZONE_PENDING).await? == Some(Value::Bool(true)))
 }

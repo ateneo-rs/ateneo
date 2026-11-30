@@ -30,6 +30,7 @@ pub struct Install {
     pub database: DatabaseSource,
     pub site_language: String,
     pub timezone: String,
+    pub timezone_pending: bool,
 }
 
 pub async fn save(pool: &PgPool, install: &Install) -> sqlx::Result<()> {
@@ -41,6 +42,11 @@ pub async fn save(pool: &PgPool, install: &Install) -> sqlx::Result<()> {
     )
     .await?;
     settings::set(&mut *tx, settings::SITE_TIMEZONE, &json!(install.timezone)).await?;
+    if install.timezone_pending {
+        settings::set(&mut *tx, settings::SITE_TIMEZONE_PENDING, &json!(true)).await?;
+    } else {
+        settings::delete(&mut *tx, settings::SITE_TIMEZONE_PENDING).await?;
+    }
     settings::set(
         &mut *tx,
         settings::SITE_STATE,
@@ -54,6 +60,7 @@ pub async fn save(pool: &PgPool, install: &Install) -> sqlx::Result<()> {
             "database": install.database.as_str(),
             "site_language": install.site_language,
             "timezone": install.timezone,
+            "timezone_pending": install.timezone_pending,
         })),
     )
     .await?;

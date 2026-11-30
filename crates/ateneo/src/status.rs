@@ -139,6 +139,14 @@ pub async fn run() -> Result<(), Exit> {
         "{}",
         tr("status-site-state", &[("value", site_state(state))])
     );
+    let timezone = settings::get_text(&pool, settings::SITE_TIMEZONE)
+        .await?
+        .unwrap_or_else(|| t("value-none"));
+    if settings::timezone_pending(&pool).await? {
+        println!("{}", tr("status-timezone-pending", &[("value", timezone)]));
+    } else {
+        println!("{}", tr("status-timezone", &[("value", timezone)]));
+    }
     Ok(())
 }
 

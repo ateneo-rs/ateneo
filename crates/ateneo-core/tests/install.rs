@@ -12,6 +12,7 @@ fn answers() -> Install {
         database: DatabaseSource::Docker,
         site_language: "es".into(),
         timezone: "America/Guayaquil".into(),
+        timezone_pending: false,
     }
 }
 
@@ -56,8 +57,41 @@ async fn save_stores_settings_and_audits(pool: PgPool) {
             "database": "docker",
             "site_language": "es",
             "timezone": "America/Guayaquil",
+            "timezone_pending": false,
         })
     );
+    assert!(!settings::timezone_pending(&pool).await.unwrap());
+}
+
+#[sqlx::test(migrations = false)]
+async fn save_marks_a_utc_fallback_as_pending(pool: PgPool) {
+    ateneo_core::db::migrate(&pool).await.unwrap();
+    let mut fallback = answers();
+    fallback.timezone = "UTC".into();
+    fallback.timezone_pending = true;
+
+    install::save(&pool, &fallback).await.unwrap();
+
+    assert!(settings::timezone_pending(&pool).await.unwrap());
+    let pending: Value = sqlx::query_scalar(
+        "SELECT details -> 'timezone_pending' FROM audit_log WHERE action = 'install.init'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pending, json!(true));
+}
+
+#[sqlx::test(migrations = false)]
+async fn repeating_the_install_with_a_chosen_zone_clears_the_mark(pool: PgPool) {
+    ateneo_core::db::migrate(&pool).await.unwrap();
+    let mut fallback = answers();
+    fallback.timezone_pending = true;
+    install::save(&pool, &fallback).await.unwrap();
+
+    install::save(&pool, &answers()).await.unwrap();
+
+    assert!(!settings::timezone_pending(&pool).await.unwrap());
 }
 
 #[sqlx::test(migrations = false)]

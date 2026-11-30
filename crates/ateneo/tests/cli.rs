@@ -472,6 +472,85 @@ async fn status_shows_connection_and_migrations(pool: PgPool) {
     fs::remove_file(&path).unwrap();
 }
 
+async fn installed_with_pending_utc(pool: &PgPool, name: &str) -> PathBuf {
+    let path = installed(pool, name).await;
+    ateneo_core::settings::set(pool, "site.state", &json!("install_incomplete"))
+        .await
+        .unwrap();
+    ateneo_core::settings::set(pool, "site.timezone", &json!("UTC"))
+        .await
+        .unwrap();
+    ateneo_core::settings::set(pool, "site.timezone_pending", &json!(true))
+        .await
+        .unwrap();
+    path
+}
+
+#[sqlx::test(migrations = false)]
+async fn status_shows_a_pending_timezone(pool: PgPool) {
+    let path = installed_with_pending_utc(&pool, "status-zone-pending").await;
+
+    let output = ateneo(Some(&path), &["status"]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    assert!(text.contains("Zona horaria: UTC (pendiente"), "{text}");
+    assert!(text.contains("ateneo config set site.timezone"));
+    fs::remove_file(&path).unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn setting_the_timezone_clears_the_pending_mark(pool: PgPool) {
+    let path = installed_with_pending_utc(&pool, "set-zone-pending").await;
+
+    let output = ateneo(
+        Some(&path),
+        &[
+            "config",
+            "set",
+            "site.timezone",
+            "America/Guayaquil",
+            "--yes",
+        ],
+    );
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        !ateneo_core::settings::timezone_pending(&pool)
+            .await
+            .unwrap()
+    );
+    let text = stdout(&ateneo(Some(&path), &["status"]));
+    assert!(text.contains("Zona horaria: America/Guayaquil"), "{text}");
+    assert!(!text.contains("(pendiente"));
+    fs::remove_file(&path).unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn confirming_utc_also_clears_the_pending_mark(pool: PgPool) {
+    let path = installed_with_pending_utc(&pool, "set-zone-utc").await;
+
+    let output = ateneo(
+        Some(&path),
+        &["config", "set", "site.timezone", "UTC", "--yes"],
+    );
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(!stdout(&output).contains("No se cambió nada"));
+    assert!(
+        !ateneo_core::settings::timezone_pending(&pool)
+            .await
+            .unwrap()
+    );
+    let audits: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'config.set'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(audits, 1);
+    fs::remove_file(&path).unwrap();
+}
+
 #[test]
 fn status_reports_a_failed_connection() {
     let path = temp_path("status-down");

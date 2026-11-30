@@ -40,6 +40,7 @@ struct Answers {
     database: Database,
     site_language: String,
     timezone: String,
+    timezone_pending: bool,
 }
 
 pub async fn run() -> Result<(), Exit> {
@@ -68,6 +69,7 @@ pub async fn run() -> Result<(), Exit> {
         database,
         site_language,
         timezone,
+        timezone_pending: false,
     };
 
     cliclack::note(t("init-summary-title"), summary(&answers, &path)).or_cancel()?;
@@ -122,30 +124,44 @@ async fn automatic(path: &Path) -> Result<(), Exit> {
         return Err(Exit::Reported);
     };
     check_database(&pool).await?;
-    let timezone = automatic_timezone(&pool, zone).await?;
+    let (timezone, timezone_pending) = automatic_timezone(&pool, zone).await?;
 
     let answers = Answers {
         domain,
         database: Database::FromEnvironment { docker },
         site_language,
         timezone,
+        timezone_pending,
     };
     cliclack::note(t("init-summary-title"), summary(&answers, path)).or_cancel()?;
     finish(&pool, &answers, path).await
 }
 
-async fn automatic_timezone(pool: &PgPool, zone: config::Timezone) -> Result<String, Exit> {
+async fn automatic_timezone(pool: &PgPool, zone: config::Timezone) -> Result<(String, bool), Exit> {
     if zone.source != config::TimezoneSource::Fallback
         && settings::is_timezone(pool, &zone.name).await?
     {
-        return Ok(zone.name);
+        return Ok((zone.name, false));
     }
-    if zone.source == config::TimezoneSource::Environment {
-        cliclack::outro_cancel(tr("init-timezone-invalid", &[("zone", zone.name)])).or_cancel()?;
-        return Err(Exit::Reported);
-    }
-    cliclack::log::warning(t("init-timezone-fallback")).or_cancel()?;
-    Ok(settings::DEFAULT_TIMEZONE.to_string())
+    let detected = match zone.source {
+        config::TimezoneSource::Environment => {
+            cliclack::outro_cancel(tr("init-timezone-invalid", &[("zone", zone.name)]))
+                .or_cancel()?;
+            return Err(Exit::Reported);
+        }
+        config::TimezoneSource::System => Some(zone.name),
+        config::TimezoneSource::Fallback => None,
+    };
+    cliclack::log::warning(fallback_notice(detected.as_deref())).or_cancel()?;
+    Ok((settings::DEFAULT_TIMEZONE.to_string(), true))
+}
+
+fn fallback_notice(detected: Option<&str>) -> String {
+    let reason = match detected {
+        Some(zone) => tr("init-timezone-unknown", &[("zone", zone.to_string())]),
+        None => t("init-timezone-not-detected"),
+    };
+    format!("{reason} {}", t("init-timezone-how-to-change"))
 }
 
 pub fn supported_language(locale: &str, available: &[&'static str]) -> Option<&'static str> {
@@ -666,6 +682,7 @@ async fn save(pool: &PgPool, answers: &Answers) -> sqlx::Result<()> {
             database,
             site_language: answers.site_language.clone(),
             timezone: answers.timezone.clone(),
+            timezone_pending: answers.timezone_pending,
         },
     )
     .await
@@ -873,6 +890,23 @@ mod tests {
             ]))
             .is_empty()
         );
+    }
+
+    #[test]
+    fn timezone_fallback_says_why_and_how_to_change_it() {
+        let not_detected = fallback_notice(None);
+        assert!(not_detected.contains("No se pudo detectar"));
+        assert!(not_detected.contains("UTC"));
+        assert!(not_detected.contains("pendiente"));
+        assert!(not_detected.contains("ateneo config set site.timezone"));
+
+        let unknown = fallback_notice(Some("America/Nueva_Zona"));
+        assert!(unknown.contains("America/Nueva_Zona"));
+        assert!(unknown.contains("PostgreSQL no la conoce"));
+        assert!(unknown.contains("UTC"));
+        assert!(unknown.contains("pendiente"));
+        assert!(unknown.contains("ateneo config set site.timezone"));
+        assert!(!unknown.contains("No se pudo detectar"));
     }
 
     #[test]
