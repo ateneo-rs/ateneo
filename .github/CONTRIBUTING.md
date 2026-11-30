@@ -39,6 +39,21 @@ Every new source file must start with:
     // SPDX-FileCopyrightText: 2026 Your Name
     // SPDX-License-Identifier: AGPL-3.0-or-later
 
+Use the comment syntax of each language (`#` in TOML, YAML and shell, `--` in SQL).
+
+## Checks
+
+CI runs these on every push and pull request. You can run them locally first:
+
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    docker compose -f compose.dev.yml up -d
+    cargo test --workspace
+    bash scripts/check-spdx.sh
+    bash scripts/check-commits.sh origin/main..HEAD
+
+CI also runs `cargo deny check` with the rules in `deny.toml`.
+
 ## Security
 
 Never report security vulnerabilities in public issues.

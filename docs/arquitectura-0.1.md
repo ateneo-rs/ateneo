@@ -259,6 +259,14 @@ Versiones vigentes al 27 de noviembre de 2026.
 | paquete | `cargo publish --workspace --dry-run`, para detectar si falta `.sqlx/` o `dist/` |
 | consola | En Linux, Windows y macOS: `init` en modo completo, sencillo, ASCII y automático (ver "Consola en distintos entornos") |
 
+Lo que hace el paso A3, en `.github/workflows/ci.yml`:
+
+- **fmt y clippy:** clippy en Linux, Windows y macOS, porque cada sistema compila código distinto (`cfg(windows)`); fmt solo en Linux.
+- **test:** en Linux, contra PostgreSQL 15, 16, 17 y 18 como contenedores de servicio. En Windows y macOS no hay contenedores, así que se usa PostgreSQL 17: en Windows el que ya trae el equipo de GitHub (apagado por defecto) y en macOS el de Homebrew. La búsqueda de `pg_dump` se agrega con `backup now` (paso 11).
+- **deny:** `deny.toml` tal como está arriba.
+- **reglas del proyecto:** `scripts/check-spdx.sh` revisa el encabezado en los archivos de código (Rust, TOML, SQL, Fluent, YAML, scripts y, cuando existan, los del panel y las plantillas). Los Markdown, JSON, `Cargo.lock` y `LICENSE` quedan fuera. `scripts/check-commits.sh` revisa Conventional Commits y la firma DCO del autor solo en los commits nuevos de cada push o pull request. Los tres primeros commits del repositorio son anteriores a la regla y no se revisan.
+- **panel, paquete y consola** se agregan cuando existan el panel (paso 7), `.sqlx/` y la detección de terminal (A5).
+
 ### `deny.toml`
 
 ```toml
