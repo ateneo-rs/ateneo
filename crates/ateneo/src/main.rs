@@ -16,16 +16,24 @@ use clap::ArgMatches;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
+    let console = terminal::open();
     let mut command = cli::command();
     let matches = match command.try_get_matches_from_mut(std::env::args_os()) {
         Ok(matches) => matches,
-        Err(err) => err.exit(),
+        Err(err) => {
+            let _ = err.print();
+            drop(console);
+            return ExitCode::from(u8::try_from(err.exit_code()).unwrap_or(1));
+        }
     };
-    let _terminal = terminal::setup(terminal::Options {
-        plain: flag(&matches, cli::PLAIN),
-        ascii: flag(&matches, cli::ASCII)
-            || std::env::var(cli::ENV_ASCII).is_ok_and(|value| value == "1"),
-    });
+    let _terminal = terminal::setup(
+        console,
+        terminal::Options {
+            plain: flag(&matches, cli::PLAIN),
+            ascii: flag(&matches, cli::ASCII)
+                || std::env::var(cli::ENV_ASCII).is_ok_and(|value| value == "1"),
+        },
+    );
     exit::set_verbose(flag(&matches, cli::VERBOSE));
 
     let result = match matches.subcommand() {

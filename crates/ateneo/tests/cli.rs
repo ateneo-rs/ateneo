@@ -327,6 +327,8 @@ fn init_in_git_bash_recommends_winpty() {
     let text = stderr(&output);
     assert!(text.contains("winpty ateneo init"), "{text}");
     assert!(text.contains("Windows Terminal"));
+    assert!(text.contains("Faltan: ATENEO_DOMAIN"), "{text}");
+    assert!(!text.contains("docker compose exec"), "{text}");
     assert!(!path.exists());
 }
 
@@ -347,7 +349,9 @@ fn msystem_outside_windows_is_ignored() {
 
     let output = ateneo_with(Some(&path), &["init"], &[("MSYSTEM", "MINGW64")]);
 
-    assert!(!stderr(&output).contains("winpty"));
+    let text = stderr(&output);
+    assert!(!text.contains("winpty"), "{text}");
+    assert!(text.contains("docker compose exec -it"), "{text}");
 }
 
 #[test]

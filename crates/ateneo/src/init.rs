@@ -100,9 +100,15 @@ fn missing_variables(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
 }
 
 fn missing_message(missing: &[String]) -> String {
+    missing_text(terminal::no_terminal_message("init"), missing)
+}
+
+fn missing_text(reason: Option<String>, missing: &[String]) -> String {
     let list = tr("init-auto-missing", &[("variables", missing.join(", "))]);
-    let message = format!("{list}\n{}", t("init-no-terminal"));
-    terminal::with_reason("init", message)
+    match reason {
+        Some(reason) => format!("{reason}\n{list}"),
+        None => format!("{list}\n{}", t("init-no-terminal")),
+    }
 }
 
 async fn automatic(path: &Path) -> Result<(), Exit> {
@@ -908,6 +914,21 @@ mod tests {
             ]))
             .is_empty()
         );
+    }
+
+    #[test]
+    fn a_known_reason_replaces_the_docker_hint() {
+        let missing = vec!["ATENEO_DOMAIN".to_string()];
+        let reason = terminal::reason_message(terminal::Reason::Ise, "init");
+
+        let with_reason = missing_text(reason.clone(), &missing);
+        assert!(with_reason.starts_with(reason.as_deref().unwrap_or_default()));
+        assert!(with_reason.contains("Faltan: ATENEO_DOMAIN."));
+        assert!(!with_reason.contains("docker compose exec"));
+
+        let without_reason = missing_text(None, &missing);
+        assert!(without_reason.contains("Faltan: ATENEO_DOMAIN."));
+        assert!(without_reason.contains("docker compose exec -it ateneo ateneo init"));
     }
 
     #[test]

@@ -166,16 +166,61 @@ pub fn with_reason(command: &str, message: String) -> String {
 pub struct Setup {
     #[cfg(windows)]
     restore: Vec<(windows_sys::Win32::Foundation::HANDLE, u32)>,
+    #[cfg(windows)]
+    relay: Option<windows::Relay>,
 }
 
-pub fn setup(options: Options) -> Setup {
+pub struct Console {
+    stdin: bool,
+    stdout: bool,
+    stderr: bool,
+    #[cfg(windows)]
+    ancestors: Vec<String>,
+    #[cfg(windows)]
+    relay: Option<windows::Relay>,
+}
+
+pub fn open() -> Console {
+    let stdin = io::stdin().is_terminal();
+    let stdout = io::stdout().is_terminal();
+    let stderr = io::stderr().is_terminal();
+
+    #[cfg(windows)]
+    let ancestors = if stdin && stdout && stderr {
+        Vec::new()
+    } else {
+        windows::ancestors(ANCESTOR_LEVELS)
+    };
+    #[cfg(windows)]
+    let ise = decide(&Facts {
+        stdin,
+        stdout,
+        stderr,
+        ancestors: ancestors.clone(),
+        ..Facts::default()
+    })
+    .mode
+        == Mode::Automatic(Reason::Ise);
+
+    Console {
+        stdin,
+        stdout,
+        stderr,
+        #[cfg(windows)]
+        ancestors,
+        #[cfg(windows)]
+        relay: ise.then(windows::relay_to_ansi),
+    }
+}
+
+pub fn setup(console: Console, options: Options) -> Setup {
     #[cfg(windows)]
     let virtual_terminal = windows::enable_virtual_terminal();
 
     let mut facts = Facts {
-        stdin: io::stdin().is_terminal(),
-        stdout: io::stdout().is_terminal(),
-        stderr: io::stderr().is_terminal(),
+        stdin: console.stdin,
+        stdout: console.stdout,
+        stderr: console.stderr,
         no_color: anstyle_query::no_color(),
         clicolor_off: anstyle_query::clicolor() == Some(false),
         term_dumb: std::env::var_os("TERM").is_some_and(|term| term == "dumb"),
@@ -190,10 +235,9 @@ pub fn setup(options: Options) -> Setup {
     {
         facts.legacy_console = virtual_terminal.failed;
         facts.msystem = std::env::var_os("MSYSTEM").is_some();
+        facts.ancestors = console.ancestors;
         if terminal {
             facts.unicode = windows::console_font_is_truetype();
-        } else {
-            facts.ancestors = windows::ancestors(ANCESTOR_LEVELS);
         }
     }
     #[cfg(not(windows))]
@@ -213,6 +257,8 @@ pub fn setup(options: Options) -> Setup {
     Setup {
         #[cfg(windows)]
         restore: virtual_terminal.restore,
+        #[cfg(windows)]
+        relay: console.relay,
     }
 }
 
@@ -220,6 +266,7 @@ pub fn setup(options: Options) -> Setup {
 impl Drop for Setup {
     fn drop(&mut self) {
         windows::restore(&self.restore);
+        drop(self.relay.take());
     }
 }
 

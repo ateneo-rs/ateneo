@@ -410,9 +410,9 @@ Sin terminal:
 | PowerShell ISE | Un proceso antecesor es `powershell_ise.exe` | Modo automático. Si falta alguna variable, el error empieza con "Abre PowerShell normal o Windows Terminal; ISE no es una consola real" |
 | Enter-PSSession o WinRM | Un proceso antecesor es `wsmprovhost.exe` | Modo automático. Si falta alguna variable, el error empieza con "Las sesiones remotas de PowerShell no tienen consola; conéctate por SSH" |
 | Git Bash con mintty | Existe `MSYSTEM` | Modo automático. Si falta alguna variable, el error empieza recomendando `winpty ateneo init` o abrir Git Bash dentro de Windows Terminal |
-| Script, CI, Docker sin `-it` | Lo demás | Modo automático: solo variables ATENEO_* y archivos `*_FILE`; si falta algo, error con la lista de variables que faltan |
+| Script, CI, Docker sin `-it` | Lo demás | Modo automático: solo variables ATENEO_* y archivos `*_FILE`; si falta algo, error con la lista de variables que faltan y la línea general "Con Docker usa `docker compose exec -it ateneo ateneo init`…" |
 
-En los cuatro casos, si están todas las variables, `init` instala solo, sin dar error (ver "Decisiones").
+En los cuatro casos, si están todas las variables, `init` instala solo, sin dar error (ver "Decisiones"). En ISE, WinRM y Git Bash el error lleva el mensaje del caso y la lista de variables, pero no la línea general de Docker, que ahí no aplica.
 
 El modo automático usa `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (sus valores por defecto están en "Decisiones"), y en el paso 3 usará las del super admin, con la contraseña solo por `ATENEO_ADMIN_PASSWORD_FILE`. Una variable `ATENEO_*` vacía o con solo espacios cuenta como no puesta, porque Docker Compose pasa `VAR=` como variable vacía.
 
@@ -432,6 +432,14 @@ El modo automático usa `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (sus valores 
 - **Windows con consola:** Unicode sí, salvo que la fuente sea de mapa de bits ("Terminal"), lo que se sabe con `GetCurrentConsoleFontEx`. Si la llamada falla, se supone que sí. `WT_SESSION` no se mira: dentro de Windows Terminal la consola que hay detrás (ConPTY) también contesta `GetCurrentConsoleFontEx`, así que basta con la fuente, y una variable heredada no puede dar un resultado equivocado.
 - **Unix:** Unicode sí si `LC_ALL`, `LC_CTYPE` o `LANG` terminan en UTF-8, y no con `TERM=linux`.
 - Nunca se cambia la página de códigos (ni `chcp` ni `SetConsoleOutputCP`), porque el cambio sigue en la ventana después de salir.
+
+#### Texto en PowerShell ISE
+
+- **Problema:** ISE no lee la salida de los programas como UTF-8, sino con su `[Console]::OutputEncoding`, así que las tildes salían mal ("asÃ", "espaÃ±ol").
+- **Qué página usa ISE:** la ANSI del sistema, no la de la consola. Medido en ISE el 30 de noviembre de 2026: `[Console]::OutputEncoding.CodePage` da 1252, `[Text.Encoding]::Default.CodePage` (ANSI) da 1252 y `cmd /c chcp` da 850. Por eso se convierte a la página de `GetACP` y no a la de `GetConsoleOutputCP`, que daría 850 y seguiría mostrando mal las letras.
+- **Cómo se hace, solo cuando el motivo es ISE:** al arrancar, antes de leer los argumentos (así también cubre `--help` y los errores de clap, que no dependen de `--plain` ni `--ascii`), `terminal::open` busca ISE en el árbol de procesos y `terminal/windows.rs` apunta stdout y stderr a un pipe con `SetStdHandle`. Un hilo por salida lee el UTF-8, lo convierte con `WideCharToMultiByte` y lo escribe en el handle original. La biblioteca estándar pide el handle en cada escritura, así que pasa por ahí todo lo que escriben cliclack, `console`, `println!` y `eprintln!`. Al salir se vacía lo pendiente, se devuelven los handles originales y se espera a los hilos.
+- **Detalles:** un carácter partido entre dos lecturas se guarda hasta completarlo. Si la conversión falla, se escribe el texto original en UTF-8 en lugar de perderlo. Lo que no existe en la página sale como `?`; en modo automático el tema ya usa solo símbolos ASCII. La página no se cambia nunca y no hace falta ninguna librería nueva, solo la función `Win32_Globalization` de windows-sys.
+- **Salida redirigida en PowerShell 5.1 normal:** no se convierte. Con la salida redirigida, Ateneo no sabe quién la lee (`cmd > archivo`, Docker, el CI, un script, PowerShell 7 en UTF-8), y para todos ellos lo correcto es UTF-8. En ISE, en cambio, quien lee es siempre ISE. Para PowerShell 5.1 está la nota del manual.
 
 #### Reglas
 
@@ -467,7 +475,7 @@ Tomadas el 29 de noviembre de 2026.
 
 #### Pendiente de verificar
 
-- **PowerShell ISE: verificado** el 30 de noviembre de 2026 a mano. `ateneo init` reconoce ISE y muestra su mensaje. Hallazgo: las tildes salen mal ("asÃ", "espaÃ±ol", "ejecÃºtalo"), porque ISE lee la salida de los programas con una página de códigos y no como UTF-8. Queda pendiente arreglarlo sin cambiar la página de códigos.
+- **PowerShell ISE: verificado** el 30 de noviembre de 2026 a mano. `ateneo init` reconoce ISE y muestra su mensaje. Hallazgo: las tildes salen mal ("asÃ", "espaÃ±ol", "ejecÃºtalo"), porque ISE lee la salida de los programas con una página de códigos y no como UTF-8. Se arregló convirtiendo la salida a la página ANSI solo en ISE (ver "Texto en PowerShell ISE"), y el arreglo se verificó a mano en ISE con `init` sin variables, la instalación automática completa y `--help`.
 - **`Enter-PSSession`:** prueba manual con `Enter-PSSession localhost`. Necesita WinRM activado, y no se activa en el equipo de desarrollo, así que queda pendiente hasta tener un equipo de pruebas con WinRM.
 - **Ctrl+C en Linux y macOS: verificado** en el run del CI de `9531199`, con todos los trabajos en verde. En el run anterior, las pruebas `ctrl_c_on_the_plain_password_leaves_echo_on` y `ctrl_c_on_a_plain_text_question_leaves_echo_on` fallaron en macOS con `Bad file descriptor`, al lanzar `stty -a` en la terminal ya revocada. Desde `9531199` leen la configuración desde el lado maestro.
 - **`FORCE_COLOR=0` y `CLICOLOR_FORCE=0`:** hoy encienden los colores, porque solo se mira que la variable no esté vacía. Lo normal es que "0" no fuerce nada. Solo afecta al modo automático. Se corrige antes de publicar la 0.1.
@@ -480,7 +488,7 @@ Queda aquí hasta que exista el manual.
 
 - Ejecuta `ateneo init` en PowerShell normal o en Windows Terminal. No funciona en PowerShell ISE ni dentro de `Enter-PSSession`; para un servidor remoto, conéctate por SSH.
 - En Git Bash usa `winpty ateneo init` o abre Git Bash dentro de Windows Terminal.
-- Si rediriges la salida en PowerShell 5.1 (por ejemplo `ateneo status > estado.txt`) y las tildes salen mal, ejecuta antes `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()`. Este cambio dura hasta cerrar la ventana; Ateneo nunca lo hace por su cuenta.
+- Si rediriges la salida en PowerShell 5.1 (por ejemplo `ateneo status > estado.txt` o `ateneo status | Out-File estado.txt`) y las tildes salen mal, ejecuta antes `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()`. Este cambio dura hasta cerrar la ventana; Ateneo nunca lo hace por su cuenta.
 
 #### Cuándo se programa
 
