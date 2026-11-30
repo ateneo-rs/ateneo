@@ -16,13 +16,17 @@ use clap::ArgMatches;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let _terminal = terminal::setup(terminal::Options::default());
     let mut command = cli::command();
     let matches = match command.try_get_matches_from_mut(std::env::args_os()) {
         Ok(matches) => matches,
         Err(err) => err.exit(),
     };
-    exit::set_verbose(verbose(&matches));
+    let _terminal = terminal::setup(terminal::Options {
+        plain: flag(&matches, cli::PLAIN),
+        ascii: flag(&matches, cli::ASCII)
+            || std::env::var(cli::ENV_ASCII).is_ok_and(|value| value == "1"),
+    });
+    exit::set_verbose(flag(&matches, cli::VERBOSE));
 
     let result = match matches.subcommand() {
         Some((cli::INIT, _)) => init::run().await,
@@ -51,10 +55,10 @@ async fn main() -> ExitCode {
     }
 }
 
-fn verbose(matches: &ArgMatches) -> bool {
+fn flag(matches: &ArgMatches, name: &str) -> bool {
     let mut current = Some(matches);
     while let Some(level) = current {
-        if level.get_flag(cli::VERBOSE) {
+        if level.get_flag(name) {
             return true;
         }
         current = level.subcommand().map(|(_, sub)| sub);

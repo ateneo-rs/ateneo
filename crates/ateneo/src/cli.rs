@@ -13,6 +13,9 @@ pub const OPTION: &str = "option";
 pub const VALUE: &str = "value";
 pub const YES: &str = "yes";
 pub const VERBOSE: &str = "verbose";
+pub const PLAIN: &str = "plain";
+pub const ASCII: &str = "ascii";
+pub const ENV_ASCII: &str = "ATENEO_ASCII";
 
 pub fn command() -> Command {
     base(Command::new("ateneo"), Sections::Commands)
@@ -26,6 +29,20 @@ pub fn command() -> Command {
                 .global(true)
                 .action(ArgAction::SetTrue)
                 .help(t("cli-verbose-flag")),
+        )
+        .arg(
+            Arg::new(PLAIN)
+                .long(PLAIN)
+                .global(true)
+                .action(ArgAction::SetTrue)
+                .help(t("cli-plain-flag")),
+        )
+        .arg(
+            Arg::new(ASCII)
+                .long(ASCII)
+                .global(true)
+                .action(ArgAction::SetTrue)
+                .help(t("cli-ascii-flag")),
         )
         .arg(
             Arg::new("version")

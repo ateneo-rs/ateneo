@@ -25,6 +25,8 @@ cli-options-heading = Opciones
 cli-help-flag = Muestra esta ayuda
 cli-version-flag = Muestra la versión
 cli-verbose-flag = Muestra el detalle técnico de los errores
+cli-plain-flag = Modo sencillo: sin colores ni animaciones, y cada pregunta en una línea
+cli-ascii-flag = Usa solo símbolos ASCII (también con ATENEO_ASCII=1)
 cli-init-about = Instala Ateneo respondiendo unas preguntas básicas
 cli-init-usage = ateneo init
 cli-config-about = Cambia la configuración con un menú

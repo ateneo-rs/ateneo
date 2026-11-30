@@ -329,3 +329,20 @@ fn help_mentions_verbose() {
 
     assert!(stdout(&output).contains("--verbose"));
 }
+
+#[test]
+fn help_mentions_plain_and_ascii() {
+    let text = stdout(&ateneo(None, &["--help"]));
+
+    assert!(text.contains("--plain"));
+    assert!(text.contains("--ascii"));
+    assert!(text.contains("ATENEO_ASCII=1"));
+}
+
+#[test]
+fn plain_and_ascii_are_accepted_after_the_command() {
+    let output = ateneo(None, &["config", "--plain", "--ascii"]);
+
+    assert!(stderr(&output).contains("config set"));
+    assert!(!stderr(&output).contains("--plain"));
+}
