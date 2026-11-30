@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
 name: 💡 Feature request / Sugerir una función
 description: Suggest an idea for Ateneo. / Sugiere una idea para Ateneo.
 labels: ["enhancement"]
