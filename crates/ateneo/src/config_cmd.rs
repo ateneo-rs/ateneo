@@ -386,7 +386,7 @@ fn warn_overrides(
         vars.push(config::ENV_DATABASE_URL_FILE);
     }
     for var in vars {
-        if std::env::var_os(var).is_some() {
+        if config::env_value(|name| std::env::var(name).ok(), var).is_some() {
             warn(tr("config-env-override", &[("var", var.to_string())]))?;
         }
     }

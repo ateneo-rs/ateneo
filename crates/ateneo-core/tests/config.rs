@@ -225,6 +225,66 @@ fn rejects_url_and_url_file_together() {
 }
 
 #[test]
+fn empty_variables_count_as_unset() {
+    let config = parse(
+        FULL,
+        &[
+            ("ATENEO_DOMAIN", ""),
+            ("ATENEO_PORT", " "),
+            ("ATENEO_DATA_DIR", ""),
+            ("ATENEO_DATABASE_URL", ""),
+            ("ATENEO_DATABASE_URL_FILE", " "),
+            ("ATENEO_DATABASE_MAX_CONNECTIONS", ""),
+        ],
+    )
+    .unwrap();
+
+    assert_eq!(config, parse(FULL, &[]).unwrap());
+}
+
+#[test]
+fn empty_url_variable_does_not_conflict_with_the_url_file() {
+    let secret = temp_file(
+        "empty-url",
+        "postgres://ateneo:desde-archivo@localhost/ateneo\n",
+    );
+    let url = config::database_url_from_env(env(&[
+        ("ATENEO_DATABASE_URL", ""),
+        ("ATENEO_DATABASE_URL_FILE", secret.to_str().unwrap()),
+    ]));
+    fs::remove_file(&secret).unwrap();
+
+    assert_eq!(
+        url.unwrap().as_deref(),
+        Some("postgres://ateneo:desde-archivo@localhost/ateneo")
+    );
+    assert_eq!(
+        config::database_url_from_env(env(&[
+            ("ATENEO_DATABASE_URL", " "),
+            ("ATENEO_DATABASE_URL_FILE", "")
+        ]))
+        .unwrap(),
+        None
+    );
+}
+
+#[test]
+fn empty_config_path_uses_the_default() {
+    assert_eq!(
+        config::path_with(env(&[("ATENEO_CONFIG", "")])),
+        config::path_with(env(&[]))
+    );
+    let config = Config::load_with(env(&[
+        ("ATENEO_CONFIG", ""),
+        ("ATENEO_DOMAIN", "demo.edu"),
+        ("ATENEO_DATABASE_URL", "postgres://localhost/ateneo"),
+    ]))
+    .unwrap();
+
+    assert_eq!(config.domain, "demo.edu");
+}
+
+#[test]
 fn debug_output_hides_the_database_url() {
     let config = parse(FULL, &[]).unwrap();
 

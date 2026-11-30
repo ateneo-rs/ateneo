@@ -82,7 +82,7 @@ pub async fn run() -> Result<(), Exit> {
 }
 
 fn missing_variables(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
-    let set = |name: &str| env(name).is_some_and(|value| !value.trim().is_empty());
+    let set = |name: &str| config::env_value(&env, name).is_some();
     let mut missing = Vec::new();
     if !set(config::ENV_DOMAIN) {
         missing.push(config::ENV_DOMAIN.to_string());
@@ -110,12 +110,14 @@ async fn automatic(path: &Path) -> Result<(), Exit> {
     if !missing.is_empty() {
         return Err(Exit::Failed(missing_message(&missing)));
     }
-    let domain = config::validate_domain(&env_var(config::ENV_DOMAIN).unwrap_or_default())?;
+    let domain = config::validate_domain(
+        &config::env_value(env_var, config::ENV_DOMAIN).unwrap_or_default(),
+    )?;
     let site_language = config::site_language_from_env(env_var)?;
     let zone = config::timezone_from_env(env_var, iana_time_zone::get_timezone().ok());
-    let Some(url) = config::database_url_from_env(env_var)? else {
-        return Err(Exit::Failed(missing_message(&missing_variables(env_var))));
-    };
+    let url = config::validate_database_url(
+        &config::database_url_from_env(env_var)?.unwrap_or_default(),
+    )?;
 
     cliclack::intro(t("init-intro")).or_cancel()?;
     let docker = Path::new(DOCKER_MARKER).exists();
@@ -886,6 +888,22 @@ mod tests {
         assert!(
             missing_variables(env(&[
                 ("ATENEO_DOMAIN", "a.edu"),
+                ("ATENEO_DATABASE_URL_FILE", "/run/secrets/db")
+            ]))
+            .is_empty()
+        );
+        assert_eq!(
+            missing_variables(env(&[
+                ("ATENEO_DOMAIN", "a.edu"),
+                ("ATENEO_DATABASE_URL", ""),
+                ("ATENEO_DATABASE_URL_FILE", " ")
+            ])),
+            vec![database.clone()]
+        );
+        assert!(
+            missing_variables(env(&[
+                ("ATENEO_DOMAIN", "a.edu"),
+                ("ATENEO_DATABASE_URL", ""),
                 ("ATENEO_DATABASE_URL_FILE", "/run/secrets/db")
             ]))
             .is_empty()

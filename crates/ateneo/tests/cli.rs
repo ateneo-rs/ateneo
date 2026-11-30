@@ -236,6 +236,60 @@ async fn automatic_init_reads_the_url_from_a_secret_file(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn automatic_init_ignores_empty_variables(pool: PgPool) {
+    let path = temp_path("init-auto-empty");
+    let secret = temp_path("init-auto-empty-url");
+    let url = database_url(&pool).await;
+    fs::write(&secret, format!("{url}\n")).unwrap();
+
+    let output = ateneo_with(
+        Some(&path),
+        &["init"],
+        &[
+            ("ATENEO_DOMAIN", "demo.edu.ec"),
+            ("ATENEO_DATABASE_URL", ""),
+            ("ATENEO_DATABASE_URL_FILE", secret.to_str().unwrap()),
+            ("ATENEO_SITE_LANGUAGE", ""),
+            ("ATENEO_TIMEZONE", ""),
+        ],
+    );
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_hides_password(&output, &url);
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains("domain = \"demo.edu.ec\"")
+    );
+    fs::remove_file(&path).unwrap();
+    fs::remove_file(&secret).unwrap();
+}
+
+#[test]
+fn automatic_init_treats_empty_variables_as_missing() {
+    let path = temp_path("init-auto-all-empty");
+
+    let output = ateneo_with(
+        Some(&path),
+        &["init"],
+        &[
+            ("ATENEO_DOMAIN", " "),
+            ("ATENEO_DATABASE_URL", ""),
+            ("ATENEO_DATABASE_URL_FILE", ""),
+        ],
+    );
+
+    assert!(!output.status.success());
+    let text = stderr(&output);
+    assert!(
+        text.contains("Faltan: ATENEO_DOMAIN, ATENEO_DATABASE_URL o ATENEO_DATABASE_URL_FILE."),
+        "{text}"
+    );
+    assert!(!text.contains("Faltan: ."));
+    assert!(!path.exists());
+}
+
+#[sqlx::test(migrations = false)]
 async fn automatic_init_rejects_an_unknown_timezone_without_writing(pool: PgPool) {
     let path = temp_path("init-auto-zone");
     let url = database_url(&pool).await;

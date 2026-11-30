@@ -53,8 +53,12 @@ fn non_empty(value: Option<String>) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+pub fn env_value(env: impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    non_empty(env(name))
+}
+
 pub fn site_language_from_env(env: impl Fn(&str) -> Option<String>) -> Result<String, ConfigError> {
-    let Some(code) = non_empty(env(ENV_SITE_LANGUAGE)) else {
+    let Some(code) = env_value(env, ENV_SITE_LANGUAGE) else {
         return Ok(settings::DEFAULT_SITE_LANGUAGE.to_string());
     };
     if settings::is_site_language(&code) {
@@ -71,7 +75,7 @@ pub fn timezone_from_env(
     env: impl Fn(&str) -> Option<String>,
     detected: Option<String>,
 ) -> Timezone {
-    if let Some(name) = non_empty(env(ENV_TIMEZONE)) {
+    if let Some(name) = env_value(env, ENV_TIMEZONE) {
         return Timezone {
             name,
             source: TimezoneSource::Environment,
@@ -135,7 +139,7 @@ pub fn path() -> PathBuf {
 }
 
 pub fn path_with(env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    env(ENV_CONFIG)
+    env_value(env, ENV_CONFIG)
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_PATH))
 }
@@ -146,7 +150,7 @@ impl Config {
     }
 
     pub fn load_with(env: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
-        let explicit = env(ENV_CONFIG).is_some();
+        let explicit = env_value(&env, ENV_CONFIG).is_some();
         let path = path_with(&env);
         match fs::read_to_string(&path) {
             Ok(text) => Self::from_toml(&path, &text, env),
@@ -177,7 +181,7 @@ fn parse_file(path: &Path, text: &str) -> Result<FileConfig, ConfigError> {
 }
 
 fn resolve(file: FileConfig, env: &impl Fn(&str) -> Option<String>) -> Result<Config, ConfigError> {
-    let domain = env(ENV_DOMAIN)
+    let domain = env_value(env, ENV_DOMAIN)
         .or(file.domain)
         .ok_or(ConfigError::Missing {
             key: "domain",
@@ -185,17 +189,17 @@ fn resolve(file: FileConfig, env: &impl Fn(&str) -> Option<String>) -> Result<Co
         })?;
     let domain = validate_domain(&domain)?;
 
-    let port = match env(ENV_PORT) {
+    let port = match env_value(env, ENV_PORT) {
         Some(value) => validate_port(&value)?,
         None => check_port(file.port.unwrap_or(DEFAULT_PORT))?,
     };
 
-    let data_dir = env(ENV_DATA_DIR)
+    let data_dir = env_value(env, ENV_DATA_DIR)
         .map(PathBuf::from)
         .or(file.data_dir)
         .unwrap_or_else(|| PathBuf::from(DEFAULT_DATA_DIR));
 
-    let max_connections = match env(ENV_DATABASE_MAX_CONNECTIONS) {
+    let max_connections = match env_value(env, ENV_DATABASE_MAX_CONNECTIONS) {
         Some(value) => validate_max_connections(&value)?,
         None => check_max_connections(
             file.database
@@ -239,7 +243,10 @@ fn resolve(file: FileConfig, env: &impl Fn(&str) -> Option<String>) -> Result<Co
 pub fn database_url_from_env(
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<Option<String>, ConfigError> {
-    match (env(ENV_DATABASE_URL), env(ENV_DATABASE_URL_FILE)) {
+    match (
+        env_value(&env, ENV_DATABASE_URL),
+        env_value(&env, ENV_DATABASE_URL_FILE),
+    ) {
         (Some(_), Some(_)) => Err(ConfigError::Conflict {
             first: ENV_DATABASE_URL,
             second: ENV_DATABASE_URL_FILE,
