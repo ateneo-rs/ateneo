@@ -406,12 +406,14 @@ Sin terminal:
 
 | Caso | Cómo se reconoce | Qué hace |
 |---|---|---|
-| PowerShell ISE | Un proceso antecesor es `powershell_ise.exe` | Error: "Abre PowerShell normal o Windows Terminal; ISE no es una consola real" |
-| Enter-PSSession o WinRM | Un proceso antecesor es `wsmprovhost.exe` | Error: "Las sesiones remotas de PowerShell no tienen consola; conéctate por SSH" |
-| Git Bash con mintty | Existe `MSYSTEM` | Error que recomienda `winpty ateneo init` o abrir Git Bash dentro de Windows Terminal |
+| PowerShell ISE | Un proceso antecesor es `powershell_ise.exe` | Modo automático. Si falta alguna variable, el error empieza con "Abre PowerShell normal o Windows Terminal; ISE no es una consola real" |
+| Enter-PSSession o WinRM | Un proceso antecesor es `wsmprovhost.exe` | Modo automático. Si falta alguna variable, el error empieza con "Las sesiones remotas de PowerShell no tienen consola; conéctate por SSH" |
+| Git Bash con mintty | Existe `MSYSTEM` | Modo automático. Si falta alguna variable, el error empieza recomendando `winpty ateneo init` o abrir Git Bash dentro de Windows Terminal |
 | Script, CI, Docker sin `-it` | Lo demás | Modo automático: solo variables ATENEO_* y archivos `*_FILE`; si falta algo, error con la lista de variables que faltan |
 
-El modo automático necesita variables que todavía no existen: `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (sus valores por defecto están en "Decisiones"), y en el paso 3 las del super admin, con la contraseña solo por `ATENEO_ADMIN_PASSWORD_FILE`.
+En los cuatro casos, si están todas las variables, `init` instala solo, sin dar error (ver "Decisiones").
+
+El modo automático usa `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (sus valores por defecto están en "Decisiones"), y en el paso 3 usará las del super admin, con la contraseña solo por `ATENEO_ADMIN_PASSWORD_FILE`. Una variable `ATENEO_*` vacía o con solo espacios cuenta como no puesta, porque Docker Compose pasa `VAR=` como variable vacía.
 
 #### Cómo reconocer ISE y WinRM
 
@@ -422,11 +424,11 @@ El modo automático necesita variables que todavía no existen: `ATENEO_SITE_LAN
   - El título de la ventana.
   - `$Host` y `$PSSenderInfo`, que solo existen dentro de PowerShell.
 - **Por qué alcanza.** Esta revisión solo elige qué mensaje mostrar. La decisión de no preguntar ya la tomó IsTerminal, así que si falla solo se muestra el mensaje general del modo automático.
-- **Pendiente de verificar a mano al programarlo**, porque aquí no se pudo automatizar: el árbol de procesos real en ISE y en `Enter-PSSession localhost`.
+- **Sin verificar todavía con los programas reales:** el árbol de procesos en ISE y en `Enter-PSSession localhost`. Las pruebas de la función pura cubren los nombres, pero no el árbol real. Ver "Pendiente de verificar".
 
 #### Unicode
 
-- **Windows con consola:** Unicode sí, salvo que la fuente sea de mapa de bits ("Terminal"), lo que se sabe con `GetCurrentConsoleFontEx`. Con `WT_SESSION` es siempre sí.
+- **Windows con consola:** Unicode sí, salvo que la fuente sea de mapa de bits ("Terminal"), lo que se sabe con `GetCurrentConsoleFontEx`. Si la llamada falla, se supone que sí. `WT_SESSION` no se mira: dentro de Windows Terminal la consola que hay detrás (ConPTY) también contesta `GetCurrentConsoleFontEx`, así que basta con la fuente, y una variable heredada no puede dar un resultado equivocado.
 - **Unix:** Unicode sí si `LC_ALL`, `LC_CTYPE` o `LANG` terminan en UTF-8, y no con `TERM=linux`.
 - Nunca se cambia la página de códigos (ni `chcp` ni `SetConsoleOutputCP`), porque el cambio sigue en la ventana después de salir.
 
@@ -445,6 +447,8 @@ Tomadas el 29 de noviembre de 2026.
 - **`ATENEO_SITE_LANGUAGE`:** si falta, español.
 - **`ATENEO_TIMEZONE`:** si falta, la zona del sistema si se detecta. Si no se detecta, UTC con un aviso en el registro, y `status` la muestra como pendiente. Para detectarla se usa iana-time-zone, que ya está en `Cargo.lock` como dependencia indirecta, se mantiene (versión de enero de 2026) y lee `/etc/localtime` en Linux, el sistema en macOS y la zona de Windows convertida a su nombre IANA. Al pasarla a dependencia directa se justifica según la regla de `CLAUDE.md`.
 - **Modo sencillo:** siempre preguntas por línea, no solo con TERM=dumb.
+- **ISE, WinRM y Git Bash con todas las variables:** `init` instala en modo automático en lugar de dar error. Quien pone todas las `ATENEO_*` quiere una instalación sin preguntas, y eso funciona sin terminal; el mensaje de cada caso solo hace falta cuando hay que preguntar algo.
+- **Ctrl+C en las preguntas de texto del modo sencillo:** cierra el proceso sin el mensaje "Cancelado. No se cambió nada." (en Unix por la señal SIGINT; en Windows la consola lo cierra con el código `0xC000013A`). La terminal queda bien y no se escribe nada. Ctrl+D en una línea vacía (en Windows, Ctrl+Z y Enter) sí muestra el mensaje y sale con 130. Se decidió así porque estas preguntas leen con `read_line`, que conserva la edición de la terminal (flechas, Inicio, Fin e historial). Leer tecla por tecla daría el mensaje, pero se perdería esa edición, y eso cuesta más que el mensaje. En la contraseña, que no se muestra ni se edita, Ctrl+C y Ctrl+D sí muestran el mensaje y salen con 130.
 - **Texto del manual:** queda en esta sección hasta que exista el manual de instalación.
 
 #### Pruebas
@@ -455,7 +459,19 @@ Tomadas el 29 de noviembre de 2026.
   - Sencillo (`NO_COLOR=1` y `--plain`): no hay códigos de color (`ESC[…m`) ni spinners, y las selecciones se contestan escribiendo el número.
   - ASCII (`--ascii`): ningún símbolo del tema fuera de ASCII.
   - Automático: con `std::process::Command` y tuberías, funciona con todas las variables y falla con la lista correcta si falta alguna.
+- **Ctrl+C en la contraseña del modo sencillo:** debe mostrar "Cancelado. No se cambió nada.", salir con el código 130 y no por la señal, y dejar el eco encendido. Se revisa con `stty -a` en Linux y macOS, y en Windows con `GetConsoleMode`, desde el mismo ejecutable de las pruebas. Para eso la contraseña lee con `Term::read_key_raw`: con `read_key`, en Unix `console` se manda SIGINT y en Windows la consola cierra el proceso, sin el mensaje. Ctrl+D cancela igual; eso lo cubre una prueba de `prompt.rs`.
+- **Ctrl+C en una pregunta de texto del modo sencillo:** debe dejar el eco encendido y no crear `ateneo.toml`. La prueba también fija cómo termina hoy (por la señal en Unix, con `0xC000013A` en Windows), según lo decidido en "Decisiones".
 - **PostgreSQL:** los runners de Windows y macOS no tienen contenedores de servicio. Ahí las pruebas con PTY llegan hasta antes de la base, y la instalación completa se prueba en Linux.
+- **Cómo corren:** están en `crates/ateneo/tests/consola.rs`, marcadas con `#[ignore]`. Los trabajos `consola-linux` (con PostgreSQL 17) y `consola` (Windows y macOS, sin la instalación completa) las corren con `-- --ignored`.
+
+#### Pendiente de verificar
+
+- **PowerShell ISE:** prueba manual de `ateneo init` en ISE, para confirmar que el árbol de procesos real muestra el mensaje de ISE. La hace el responsable del proyecto antes de publicar la 0.1.
+- **`Enter-PSSession`:** prueba manual con `Enter-PSSession localhost`. Necesita WinRM activado, y no se activa en el equipo de desarrollo, así que queda pendiente hasta tener un equipo de pruebas con WinRM.
+- **Ctrl+C en Linux y macOS:** las pruebas `ctrl_c_on_the_plain_password_leaves_echo_on` y `ctrl_c_on_a_plain_text_question_leaves_echo_on` solo se corrieron en Windows. Se confirma con el primer run del trabajo `consola` en el CI.
+- **`FORCE_COLOR=0` y `CLICOLOR_FORCE=0`:** hoy encienden los colores, porque solo se mira que la variable no esté vacía. Lo normal es que "0" no fuerce nada. Solo afecta al modo automático. Se corrige antes de publicar la 0.1.
+- **Licencias al empaquetar:** el crate publicado y el paquete npm no llevan `LICENSES/MIT.txt`, que pide la licencia MIT del tema derivado de cliclack. `npm/ateneo/package.json` y `README.md` dicen solo AGPL, y para seguir REUSE falta `LICENSES/AGPL-3.0-or-later.txt`. Se resuelve antes de publicar la 0.1, junto con la distribución (paso D).
+- **Instalación completa en Windows y macOS en el CI:** el trabajo `consola` la salta, pero `test-windows` y `test-macos` ya levantan PostgreSQL 17 sin contenedores. Se puede repetir ese paso en `consola` para probar la instalación completa en los tres sistemas.
 
 #### Texto para el manual de instalación
 
@@ -482,7 +498,7 @@ Queda aquí hasta que exista el manual.
   - `crates/ateneo/src/status.rs`: zona horaria pendiente si quedó en UTC por no detectarse.
   - `crates/ateneo/locales/es/consola.ftl`.
   - `crates/ateneo/tests/consola.rs` (nuevo) y `tests/cli.rs`.
-  - `.github/workflows/ci.yml`, que todavía no existe.
+  - `.github/workflows/ci.yml`: trabajos `consola-linux` y `consola`.
 
 ## Riesgos por plataforma
 
@@ -529,7 +545,7 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente.
 | A2 | Regla de dependencias en `CLAUDE.md` | Hecho |
 | A3 | CI en Linux, Windows y macOS | fmt, clippy, pruebas con PostgreSQL, cargo-deny, revisión de SPDX y DCO |
 | A4 | Mensajes de `init` para PostgreSQL | Explicación con PostgreSQL menor que 15 y con el error "peer"; `127.0.0.1` en lugar de `localhost` y aviso de conexión lenta en `status` |
-| A5 | Detección de terminal | Modos completo, sencillo, ASCII y automático; ISE, WinRM y Git Bash; pruebas de `init` con portable-pty y vt100 (ver "Consola en distintos entornos") |
+| A5 | Detección de terminal | Hecho: modos completo, sencillo, ASCII y automático; ISE, WinRM y Git Bash; pruebas de `init` con portable-pty y vt100 (ver "Consola en distintos entornos"). Quedan verificaciones pendientes, anotadas en "Pendiente de verificar" |
 | A6 | Permisos de `ateneo.toml` en Windows | ACL solo para el usuario actual y aviso en `status` |
 | 3 | `auth`, con `admin create` y `admin reset` | Super admin, sesiones, roles y 2FA |
 | 4 | `module` y `jobs` | `trait Module`, `module_migrations`, cola con trabajadores |
