@@ -51,9 +51,7 @@ pub async fn run() -> Result<(), Exit> {
         )));
     }
     if !is_interactive() {
-        return Err(Exit::Failed(
-            terminal::no_terminal_message("init").unwrap_or_else(|| t("init-no-terminal")),
-        ));
+        return automatic(&path).await;
     }
 
     cliclack::intro(t("init-intro")).or_cancel()?;
@@ -79,6 +77,75 @@ pub async fn run() -> Result<(), Exit> {
     }
 
     finish(&pool, &answers, &path).await
+}
+
+fn missing_variables(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
+    let set = |name: &str| env(name).is_some_and(|value| !value.trim().is_empty());
+    let mut missing = Vec::new();
+    if !set(config::ENV_DOMAIN) {
+        missing.push(config::ENV_DOMAIN.to_string());
+    }
+    if !set(config::ENV_DATABASE_URL) && !set(config::ENV_DATABASE_URL_FILE) {
+        missing.push(tr(
+            "init-auto-either",
+            &[
+                ("first", config::ENV_DATABASE_URL.to_string()),
+                ("second", config::ENV_DATABASE_URL_FILE.to_string()),
+            ],
+        ));
+    }
+    missing
+}
+
+fn missing_message(missing: &[String]) -> String {
+    let list = tr("init-auto-missing", &[("variables", missing.join(", "))]);
+    let message = format!("{list}\n{}", t("init-no-terminal"));
+    terminal::with_reason("init", message)
+}
+
+async fn automatic(path: &Path) -> Result<(), Exit> {
+    let missing = missing_variables(env_var);
+    if !missing.is_empty() {
+        return Err(Exit::Failed(missing_message(&missing)));
+    }
+    let domain = config::validate_domain(&env_var(config::ENV_DOMAIN).unwrap_or_default())?;
+    let site_language = config::site_language_from_env(env_var)?;
+    let zone = config::timezone_from_env(env_var, iana_time_zone::get_timezone().ok());
+    let Some(url) = config::database_url_from_env(env_var)? else {
+        return Err(Exit::Failed(missing_message(&missing_variables(env_var))));
+    };
+
+    cliclack::intro(t("init-intro")).or_cancel()?;
+    let docker = Path::new(DOCKER_MARKER).exists();
+    let Some(pool) = connect_with_retries(&url, docker).await? else {
+        cliclack::outro_cancel(t("init-db-gave-up")).or_cancel()?;
+        return Err(Exit::Reported);
+    };
+    check_database(&pool).await?;
+    let timezone = automatic_timezone(&pool, zone).await?;
+
+    let answers = Answers {
+        domain,
+        database: Database::FromEnvironment { docker },
+        site_language,
+        timezone,
+    };
+    cliclack::note(t("init-summary-title"), summary(&answers, path)).or_cancel()?;
+    finish(&pool, &answers, path).await
+}
+
+async fn automatic_timezone(pool: &PgPool, zone: config::Timezone) -> Result<String, Exit> {
+    if zone.source != config::TimezoneSource::Fallback
+        && settings::is_timezone(pool, &zone.name).await?
+    {
+        return Ok(zone.name);
+    }
+    if zone.source == config::TimezoneSource::Environment {
+        cliclack::outro_cancel(tr("init-timezone-invalid", &[("zone", zone.name)])).or_cancel()?;
+        return Err(Exit::Reported);
+    }
+    cliclack::log::warning(t("init-timezone-fallback")).or_cancel()?;
+    Ok(settings::DEFAULT_TIMEZONE.to_string())
 }
 
 pub fn supported_language(locale: &str, available: &[&'static str]) -> Option<&'static str> {
@@ -768,6 +835,44 @@ mod tests {
         assert_eq!(t("init-db-other-name"), "Escribir otra");
         assert_eq!(t("init-db-other-server"), "Usar otro servidor");
         assert_eq!(t("init-db-server"), "Servidor PostgreSQL");
+    }
+
+    #[test]
+    fn automatic_mode_lists_the_missing_variables() {
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            move |name: &str| {
+                vars.iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| value.to_string())
+            }
+        };
+        let database = tr(
+            "init-auto-either",
+            &[
+                ("first", "ATENEO_DATABASE_URL".to_string()),
+                ("second", "ATENEO_DATABASE_URL_FILE".to_string()),
+            ],
+        );
+
+        assert_eq!(
+            missing_variables(env(&[])),
+            vec!["ATENEO_DOMAIN".to_string(), database.clone()]
+        );
+        assert_eq!(
+            missing_variables(env(&[("ATENEO_DOMAIN", "a.edu")])),
+            vec![database.clone()]
+        );
+        assert_eq!(
+            missing_variables(env(&[("ATENEO_DOMAIN", " "), ("ATENEO_DATABASE_URL", "x")])),
+            vec!["ATENEO_DOMAIN".to_string()]
+        );
+        assert!(
+            missing_variables(env(&[
+                ("ATENEO_DOMAIN", "a.edu"),
+                ("ATENEO_DATABASE_URL_FILE", "/run/secrets/db")
+            ]))
+            .is_empty()
+        );
     }
 
     #[test]

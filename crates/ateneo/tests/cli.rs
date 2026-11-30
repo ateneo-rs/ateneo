@@ -17,6 +17,8 @@ const ATENEO_VARS: &[&str] = &[
     "ATENEO_DATABASE_URL_FILE",
     "ATENEO_DATABASE_MAX_CONNECTIONS",
     "ATENEO_ASCII",
+    "ATENEO_SITE_LANGUAGE",
+    "ATENEO_TIMEZONE",
     "MSYSTEM",
 ];
 
@@ -61,6 +63,15 @@ async fn database_url(pool: &PgPool) -> String {
         .unwrap();
     let cut = base.rfind('/').unwrap();
     format!("{}/{name}", &base[..cut])
+}
+
+fn assert_hides_password(output: &Output, url: &str) {
+    let userinfo = url.split_once("://").unwrap().1.split_once('@').unwrap().0;
+    let password = userinfo.split_once(':').unwrap().1;
+    assert!(!password.is_empty());
+    let shown = format!("{}{}", stdout(output), stderr(output));
+    assert!(!shown.contains(&format!(":{password}@")), "{shown}");
+    assert!(!shown.contains(url), "{shown}");
 }
 
 async fn installed(pool: &PgPool, name: &str) -> PathBuf {
@@ -108,8 +119,147 @@ fn init_without_terminal_explains_what_to_do() {
     let output = ateneo(Some(&path), &["init"]);
 
     assert!(!output.status.success());
-    assert!(stderr(&output).contains("docker compose exec -it"));
+    let text = stderr(&output);
+    assert!(text.contains("docker compose exec -it"));
+    assert!(
+        text.contains("Faltan: ATENEO_DOMAIN, ATENEO_DATABASE_URL o ATENEO_DATABASE_URL_FILE.")
+    );
+    assert!(text.contains("ATENEO_TIMEZONE"));
     assert!(!path.exists());
+}
+
+#[test]
+fn automatic_init_lists_only_what_is_missing() {
+    let path = temp_path("init-auto-missing");
+
+    let output = ateneo_with(Some(&path), &["init"], &[("ATENEO_DOMAIN", "demo.edu.ec")]);
+
+    assert!(!output.status.success());
+    let text = stderr(&output);
+    assert!(
+        text.contains("Faltan: ATENEO_DATABASE_URL o ATENEO_DATABASE_URL_FILE."),
+        "{text}"
+    );
+    assert!(!text.contains("Faltan: ATENEO_DOMAIN"));
+    assert!(!path.exists());
+}
+
+#[test]
+fn automatic_init_rejects_an_unknown_site_language() {
+    let path = temp_path("init-auto-language");
+
+    let output = ateneo_with(
+        Some(&path),
+        &["init"],
+        &[
+            ("ATENEO_DOMAIN", "demo.edu.ec"),
+            (
+                "ATENEO_DATABASE_URL",
+                "postgres://nadie:clave@127.0.0.1:1/ninguna",
+            ),
+            ("ATENEO_SITE_LANGUAGE", "xx"),
+        ],
+    );
+
+    assert!(!output.status.success());
+    let text = stderr(&output);
+    assert!(text.contains("«xx» no es un idioma disponible"), "{text}");
+    assert!(!path.exists());
+}
+
+#[sqlx::test(migrations = false)]
+async fn automatic_init_installs_from_variables(pool: PgPool) {
+    let path = temp_path("init-auto");
+    let url = database_url(&pool).await;
+
+    let output = ateneo_with(
+        Some(&path),
+        &["init"],
+        &[
+            ("ATENEO_DOMAIN", "repositorio.demo.edu.ec"),
+            ("ATENEO_DATABASE_URL", &url),
+            ("ATENEO_TIMEZONE", "America/Guayaquil"),
+        ],
+    );
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_hides_password(&output, &url);
+    let text = stderr(&output);
+    assert!(!text.contains('\u{1b}'));
+    assert!(!text.contains('┌'));
+    assert!(text.contains("Conexión a PostgreSQL correcta"));
+    let file = fs::read_to_string(&path).unwrap();
+    assert!(file.contains("domain = \"repositorio.demo.edu.ec\""));
+    assert!(!file.contains(":ateneo@"));
+    assert_eq!(
+        ateneo_core::settings::get_text(&pool, "site.timezone")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("America/Guayaquil")
+    );
+    assert_eq!(
+        ateneo_core::settings::get_text(&pool, "site.language")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("es")
+    );
+    fs::remove_file(&path).unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn automatic_init_reads_the_url_from_a_secret_file(pool: PgPool) {
+    let path = temp_path("init-auto-secret");
+    let secret = temp_path("init-auto-secret-url");
+    let url = database_url(&pool).await;
+    fs::write(&secret, format!("{url}\n")).unwrap();
+
+    let output = ateneo_with(
+        Some(&path),
+        &["init"],
+        &[
+            ("ATENEO_DOMAIN", "demo.edu.ec"),
+            ("ATENEO_DATABASE_URL_FILE", secret.to_str().unwrap()),
+        ],
+    );
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_hides_password(&output, &url);
+    let zone = ateneo_core::settings::get_text(&pool, "site.timezone")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!zone.is_empty());
+    fs::remove_file(&path).unwrap();
+    fs::remove_file(&secret).unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn automatic_init_rejects_an_unknown_timezone_without_writing(pool: PgPool) {
+    let path = temp_path("init-auto-zone");
+    let url = database_url(&pool).await;
+
+    let output = ateneo_with(
+        Some(&path),
+        &["init"],
+        &[
+            ("ATENEO_DOMAIN", "demo.edu.ec"),
+            ("ATENEO_DATABASE_URL", &url),
+            ("ATENEO_TIMEZONE", "Marte/Olympus"),
+        ],
+    );
+
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("«Marte/Olympus» no es una zona horaria conocida"));
+    assert!(!path.exists());
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.tables WHERE table_name = 'settings'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
 }
 
 #[cfg(windows)]

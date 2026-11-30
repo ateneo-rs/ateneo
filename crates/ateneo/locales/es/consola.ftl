@@ -86,6 +86,9 @@ db-error-query = PostgreSQL devolvió un error.
 
 init-exists = Ya existe { $path }. No se sobrescribe. Para cambiar valores usa `ateneo config`.
 init-no-terminal = `ateneo init` necesita una terminal interactiva. Con Docker usa `docker compose exec -it ateneo ateneo init`; sin Docker, ejecútalo desde una terminal.
+init-auto-missing = No hay una terminal para preguntar, así que `ateneo init` se configura con variables de entorno. Faltan: { $variables }. Opcionales: ATENEO_SITE_LANGUAGE (si falta, español) y ATENEO_TIMEZONE (si falta, la zona del sistema).
+init-auto-either = { $first } o { $second }
+init-timezone-fallback = No se pudo detectar la zona horaria del sistema, así que se usará UTC. Cámbiala con `ateneo config set site.timezone <zona>`, por ejemplo America/Guayaquil.
 init-intro = Instalación de Ateneo
 init-installer-language = Idioma del instalador
 init-domain = Dominio del repositorio
