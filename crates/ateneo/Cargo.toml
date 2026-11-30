@@ -31,3 +31,6 @@ windows-sys.workspace = true
 [dev-dependencies]
 portable-pty.workspace = true
 vt100.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+nix.workspace = true

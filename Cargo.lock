@@ -64,6 +64,7 @@ dependencies = [
  "console",
  "fluent-templates",
  "iana-time-zone",
+ "nix",
  "portable-pty",
  "serde_json",
  "sqlx",

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use portable_pty::{Child, CommandBuilder, ExitStatus, MasterPty, PtySize, SlavePty};
+use portable_pty::{Child, CommandBuilder, ExitStatus, PtySize};
 use sqlx::PgPool;
 
 const ROWS: u16 = 60;
@@ -56,8 +56,10 @@ struct Session {
     raw: Vec<u8>,
     replies: usize,
     config: PathBuf,
-    slave: Box<dyn SlavePty + Send>,
-    _master: Box<dyn MasterPty + Send>,
+    #[cfg(windows)]
+    slave: Box<dyn portable_pty::SlavePty + Send>,
+    #[cfg(unix)]
+    master: Box<dyn portable_pty::MasterPty + Send>,
 }
 
 impl Session {
@@ -115,8 +117,10 @@ impl Session {
             raw: Vec::new(),
             replies: 0,
             config,
+            #[cfg(windows)]
             slave: pair.slave,
-            _master: pair.master,
+            #[cfg(unix)]
+            master: pair.master,
         }
     }
 
@@ -235,20 +239,16 @@ impl Session {
     }
 
     #[cfg(unix)]
-    fn echo_is_on(&mut self) -> bool {
-        let start = self.raw.len();
-        let mut stty = CommandBuilder::new("stty");
-        stty.arg("-a");
-        let mut child = self.slave.spawn_command(stty).unwrap();
-        let status = child.wait().unwrap();
-        self.settle();
-        assert!(status.success(), "stty -a falló");
-        let text = String::from_utf8_lossy(&self.raw[start..]).into_owned();
-        let flags: Vec<&str> = text
-            .split(|c: char| c.is_whitespace() || c == ';')
-            .collect();
-        assert!(flags.contains(&"icanon"), "stty -a:\n{text}");
-        flags.contains(&"echo") && !flags.contains(&"-echo")
+    fn echo_is_on(&self) -> bool {
+        use nix::sys::termios::LocalFlags;
+
+        let flags = self
+            .master
+            .get_termios()
+            .expect("no se pudo leer la configuración de la terminal")
+            .local_flags;
+        assert!(flags.contains(LocalFlags::ICANON), "{flags:?}");
+        flags.contains(LocalFlags::ECHO)
     }
 
     #[cfg(windows)]
