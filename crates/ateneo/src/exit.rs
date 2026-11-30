@@ -170,6 +170,7 @@ pub fn db_error(err: &DbError) -> String {
 pub fn connect_problem(problem: ConnectProblem) -> String {
     match problem {
         ConnectProblem::BadCredentials => t("db-error-credentials"),
+        ConnectProblem::PeerAuthentication => t("db-error-peer"),
         ConnectProblem::NoServer => t("db-error-no-server"),
         ConnectProblem::DatabaseMissing => t("db-error-database-missing"),
         ConnectProblem::Timeout => t("db-error-timeout"),

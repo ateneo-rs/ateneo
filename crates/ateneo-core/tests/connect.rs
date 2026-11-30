@@ -208,6 +208,50 @@ fn classifies_timeouts() {
 }
 
 #[test]
+fn recognizes_peer_authentication() {
+    assert_eq!(
+        db::server_problem(
+            Some("28000"),
+            "Peer authentication failed for user \"ateneo\""
+        ),
+        ConnectProblem::PeerAuthentication
+    );
+    assert_eq!(
+        db::server_problem(
+            Some("28000"),
+            "la autentificación Peer falló para el usuario «ateneo»"
+        ),
+        ConnectProblem::PeerAuthentication
+    );
+    assert_eq!(
+        db::server_problem(
+            Some("28000"),
+            "no pg_hba.conf entry for host \"10.0.0.5\", user \"ateneo\""
+        ),
+        ConnectProblem::BadCredentials
+    );
+    assert_eq!(
+        db::server_problem(
+            Some("28000"),
+            "no pg_hba.conf entry for host \"10.0.0.5\", user \"peer\""
+        ),
+        ConnectProblem::BadCredentials
+    );
+    assert_eq!(
+        db::server_problem(
+            Some("28P01"),
+            "password authentication failed for user \"peer\""
+        ),
+        ConnectProblem::BadCredentials
+    );
+    assert_eq!(
+        db::server_problem(Some("3D000"), "database \"x\" does not exist"),
+        ConnectProblem::DatabaseMissing
+    );
+    assert_eq!(db::server_problem(None, "peer"), ConnectProblem::Other);
+}
+
+#[test]
 fn detects_listening_servers() {
     let parts = parts_from_env();
 

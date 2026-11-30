@@ -58,6 +58,10 @@ reason-no-connections = debe ser al menos 1
 reason-not-postgres = debe empezar con postgres:// o postgresql://
 
 db-error-credentials = El usuario o la contraseña de PostgreSQL no son correctos.
+db-error-peer =
+    PostgreSQL rechazó la conexión con la autenticación «peer» (Peer authentication failed).
+    Esto pasa cuando la conexión entra por el socket local del equipo, sin pasar por la red: PostgreSQL no pide contraseña y solo acepta al usuario de la base si se llama igual que el usuario del sistema que ejecuta Ateneo.
+    Usa 127.0.0.1 como servidor para conectarte por TCP con usuario y contraseña, por ejemplo postgres://ateneo:contraseña@127.0.0.1:5432/ateneo
 db-error-no-server = No hay un servidor PostgreSQL en esa dirección.
 db-error-database-missing = La base de datos no existe en ese servidor.
 db-error-timeout = PostgreSQL no respondió a tiempo.

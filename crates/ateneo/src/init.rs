@@ -261,8 +261,17 @@ enum Listing {
 fn stops_listing(problem: Option<ConnectProblem>) -> bool {
     matches!(
         problem,
-        Some(ConnectProblem::BadCredentials | ConnectProblem::NoServer | ConnectProblem::Timeout)
+        Some(
+            ConnectProblem::BadCredentials
+                | ConnectProblem::PeerAuthentication
+                | ConnectProblem::NoServer
+                | ConnectProblem::Timeout
+        )
     )
+}
+
+fn worth_retrying(problem: Option<ConnectProblem>) -> bool {
+    problem != Some(ConnectProblem::PeerAuthentication)
 }
 
 async fn list_databases(parts: &DatabaseParts) -> Result<Listing, Exit> {
@@ -437,7 +446,7 @@ async fn connect_with_retries(url: &str, docker: bool) -> Result<Option<PgPool>,
                 spinner.stop(&t("init-db-ok"));
                 return Ok(Some(pool));
             }
-            Err(err) if attempt >= CONNECT_ATTEMPTS => {
+            Err(err) if attempt >= CONNECT_ATTEMPTS || !worth_retrying(err.problem()) => {
                 spinner.error(&db_error(&err));
                 return Ok(None);
             }
@@ -665,11 +674,29 @@ mod tests {
     #[test]
     fn credential_and_server_errors_stop_before_asking_the_database() {
         assert!(stops_listing(Some(ConnectProblem::BadCredentials)));
+        assert!(stops_listing(Some(ConnectProblem::PeerAuthentication)));
         assert!(stops_listing(Some(ConnectProblem::NoServer)));
         assert!(stops_listing(Some(ConnectProblem::Timeout)));
         assert!(!stops_listing(Some(ConnectProblem::DatabaseMissing)));
         assert!(!stops_listing(Some(ConnectProblem::Other)));
         assert!(!stops_listing(None));
+    }
+
+    #[test]
+    fn peer_errors_are_not_retried() {
+        assert!(!worth_retrying(Some(ConnectProblem::PeerAuthentication)));
+        assert!(worth_retrying(Some(ConnectProblem::NoServer)));
+        assert!(worth_retrying(Some(ConnectProblem::Timeout)));
+        assert!(worth_retrying(None));
+    }
+
+    #[test]
+    fn peer_message_explains_and_suggests_tcp() {
+        let message = crate::exit::connect_problem(ConnectProblem::PeerAuthentication);
+
+        assert!(message.contains("Peer authentication failed"));
+        assert!(message.contains("contraseña"));
+        assert!(message.contains("127.0.0.1"));
     }
 
     #[test]

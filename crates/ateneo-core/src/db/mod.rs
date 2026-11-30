@@ -37,6 +37,7 @@ pub enum DbError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectProblem {
     BadCredentials,
+    PeerAuthentication,
     NoServer,
     DatabaseMissing,
     Timeout,
@@ -55,16 +56,41 @@ impl DbError {
 
 pub fn connect_problem(err: &sqlx::Error) -> ConnectProblem {
     match err {
-        sqlx::Error::Database(db) => match db.code().as_deref() {
-            Some("28P01" | "28000") => ConnectProblem::BadCredentials,
-            Some("3D000") => ConnectProblem::DatabaseMissing,
-            _ => ConnectProblem::Other,
-        },
+        sqlx::Error::Database(db) => server_problem(db.code().as_deref(), db.message()),
         sqlx::Error::PoolTimedOut => ConnectProblem::Timeout,
         sqlx::Error::Io(io) if io.kind() == io::ErrorKind::TimedOut => ConnectProblem::Timeout,
         sqlx::Error::Io(_) => ConnectProblem::NoServer,
         _ => ConnectProblem::Other,
     }
+}
+
+pub fn server_problem(code: Option<&str>, message: &str) -> ConnectProblem {
+    match code {
+        Some("28000") if unquoted(message).to_lowercase().contains("peer") => {
+            ConnectProblem::PeerAuthentication
+        }
+        Some("28P01" | "28000") => ConnectProblem::BadCredentials,
+        Some("3D000") => ConnectProblem::DatabaseMissing,
+        _ => ConnectProblem::Other,
+    }
+}
+
+fn unquoted(message: &str) -> String {
+    let mut out = String::with_capacity(message.len());
+    let mut closing: Option<char> = None;
+    for c in message.chars() {
+        match closing {
+            Some(end) if c == end => closing = None,
+            Some(_) => {}
+            None => match c {
+                '"' => closing = Some('"'),
+                '«' => closing = Some('»'),
+                '“' => closing = Some('”'),
+                _ => out.push(c),
+            },
+        }
+    }
+    out
 }
 
 fn options(url: &str) -> Result<PgConnectOptions, DbError> {
