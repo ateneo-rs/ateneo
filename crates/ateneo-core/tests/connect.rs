@@ -252,6 +252,21 @@ fn recognizes_peer_authentication() {
 }
 
 #[test]
+fn recognizes_urls_that_use_localhost() {
+    assert!(db::uses_localhost(
+        "postgres://ateneo:clave@localhost:5432/ateneo"
+    ));
+    assert!(db::uses_localhost("postgresql://ateneo@LOCALHOST/ateneo"));
+    assert!(!db::uses_localhost(
+        "postgres://ateneo:clave@127.0.0.1:5432/ateneo"
+    ));
+    assert!(!db::uses_localhost(
+        "postgres://ateneo@db.ejemplo.edu/ateneo"
+    ));
+    assert!(!db::uses_localhost("no es una url"));
+}
+
+#[test]
 fn detects_listening_servers() {
     let parts = parts_from_env();
 

@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::time::{Duration, Instant};
+
 use ateneo_core::config::{self, Config};
 use ateneo_core::db;
 use ateneo_core::settings;
 
 use crate::exit::{Exit, db_error, query_error};
 use crate::i18n::{t, tr};
+
+const SLOW_CONNECTION: Duration = Duration::from_secs(1);
 
 pub async fn run() -> Result<(), Exit> {
     let config = Config::load()?;
@@ -37,7 +41,10 @@ pub async fn run() -> Result<(), Exit> {
         )
     );
 
-    let pool = match db::connect(&config.database).await {
+    let started = Instant::now();
+    let connected = db::connect(&config.database).await;
+    let elapsed = started.elapsed();
+    let pool = match connected {
         Ok(pool) => pool,
         Err(err) => {
             println!(
@@ -65,6 +72,13 @@ pub async fn run() -> Result<(), Exit> {
             &[("version", status.server_version.clone())]
         )
     );
+    if slow_localhost(
+        cfg!(windows),
+        db::uses_localhost(&config.database.url),
+        elapsed,
+    ) {
+        println!("{}", slow_localhost_warning(elapsed));
+    }
 
     println!();
     println!(
@@ -128,6 +142,23 @@ pub async fn run() -> Result<(), Exit> {
     Ok(())
 }
 
+fn slow_localhost(windows: bool, localhost: bool, elapsed: Duration) -> bool {
+    windows && localhost && elapsed > SLOW_CONNECTION
+}
+
+fn slow_localhost_warning(elapsed: Duration) -> String {
+    tr(
+        "warning-line",
+        &[(
+            "message",
+            tr(
+                "status-slow-localhost",
+                &[("ms", elapsed.as_millis().to_string())],
+            ),
+        )],
+    )
+}
+
 fn site_state(state: Option<String>) -> String {
     match state.as_deref() {
         Some("install_incomplete") => t("site-state-install-incomplete"),
@@ -136,5 +167,31 @@ fn site_state(state: Option<String>) -> String {
         Some("under_construction") => t("site-state-under-construction"),
         Some(other) => other.to_string(),
         None => t("value-none"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warns_only_for_slow_localhost_on_windows() {
+        let slow = Duration::from_millis(2100);
+        let fast = Duration::from_millis(40);
+
+        assert!(slow_localhost(true, true, slow));
+        assert!(!slow_localhost(true, true, fast));
+        assert!(!slow_localhost(true, true, SLOW_CONNECTION));
+        assert!(!slow_localhost(true, false, slow));
+        assert!(!slow_localhost(false, true, slow));
+    }
+
+    #[test]
+    fn slow_localhost_warning_suggests_ipv4() {
+        let warning = slow_localhost_warning(Duration::from_millis(2100));
+
+        assert!(warning.starts_with("Aviso: "));
+        assert!(warning.contains("2100 ms"));
+        assert!(warning.contains("127.0.0.1"));
     }
 }

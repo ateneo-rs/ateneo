@@ -173,6 +173,7 @@ status-domain = Dominio: { $value }
 status-database = Base de datos: { $value }
 status-connection-ok = Conexión: correcta (PostgreSQL { $version })
 status-connection-failed = Conexión: falló. { $detail }
+status-slow-localhost = La conexión tardó { $ms } ms. La dirección de la base usa localhost, y en Windows localhost prueba primero ::1 (IPv6); si PostgreSQL solo escucha en IPv4, cada conexión nueva espera unos 2 segundos. Usa 127.0.0.1 en lugar de localhost.
 status-migrations-applied = Migraciones aplicadas: { $count }
 status-migration-ok = {"  "}✔ { $version } { $description } ({ $date })
 status-migration-failed = {"  "}✖ { $version } { $description } ({ $date }, falló)

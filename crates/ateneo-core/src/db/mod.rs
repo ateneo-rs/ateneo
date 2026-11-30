@@ -118,6 +118,11 @@ pub async fn connect(config: &DatabaseConfig) -> Result<PgPool, DbError> {
         .map_err(DbError::Connect)
 }
 
+pub fn uses_localhost(url: &str) -> bool {
+    url.parse::<PgConnectOptions>()
+        .is_ok_and(|options| detect::is_localhost(options.get_host()))
+}
+
 pub async fn list_databases(parts: &DatabaseParts) -> Result<Vec<String>, DbError> {
     let mut connection = connect_once(&options(&parts.to_url())?).await?;
     let names = sqlx::query_scalar(
