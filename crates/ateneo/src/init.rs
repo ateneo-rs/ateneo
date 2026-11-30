@@ -194,7 +194,7 @@ async fn connect() -> Result<(PgPool, Database), Exit> {
     loop {
         let address = match server.take() {
             Some(address) => address,
-            None => ask_address()?,
+            None => prefer_ipv4(ask_address()?)?,
         };
         let mut parts = ask_credentials(&address, previous.as_ref())?;
         let previous_database = previous.as_ref().map(|parts| parts.database.clone());
@@ -229,9 +229,25 @@ fn after_failure(address: Address) -> Result<Option<Address>, Exit> {
     })
 }
 
+fn prefer_ipv4(address: Address) -> Result<Address, Exit> {
+    match detect::ipv4_instead_of_localhost(&address, PROBE_TIMEOUT) {
+        Some(ipv4) => {
+            cliclack::log::info(t("init-db-localhost-replaced")).or_cancel()?;
+            Ok(ipv4)
+        }
+        None => Ok(address),
+    }
+}
+
 fn server_choices(detected: &[Address]) -> Vec<Choice<Address>> {
-    detected
-        .iter()
+    let mut unique: Vec<&Address> = Vec::new();
+    for address in detected {
+        if !unique.contains(&address) {
+            unique.push(address);
+        }
+    }
+    unique
+        .into_iter()
         .map(|address| Choice {
             value: address.clone(),
             label: format!("{}:{}", address.host, address.port),
@@ -658,6 +674,31 @@ mod tests {
                 .all(|choice| choice.hint == t("hint-detected"))
         );
         assert!(!choices[0].label.contains(&choices[0].hint));
+    }
+
+    #[test]
+    fn repeated_servers_are_listed_once() {
+        let detected = vec![
+            Address::new("127.0.0.1", 5432),
+            Address::new("127.0.0.1", 5432),
+            Address::new("127.0.0.1", 6543),
+        ];
+
+        let labels: Vec<String> = server_choices(&detected)
+            .into_iter()
+            .map(|choice| choice.label)
+            .collect();
+
+        assert_eq!(labels, ["127.0.0.1:5432", "127.0.0.1:6543"]);
+    }
+
+    #[test]
+    fn localhost_notice_explains_why() {
+        let message = t("init-db-localhost-replaced");
+
+        assert!(message.contains("127.0.0.1"));
+        assert!(message.contains("localhost"));
+        assert!(message.contains("::1"));
     }
 
     #[test]

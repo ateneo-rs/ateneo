@@ -13,6 +13,7 @@ pub const ENV_PGDATABASE: &str = "PGDATABASE";
 pub const ENV_PGUSER: &str = "PGUSER";
 
 pub const LOCAL_HOST: &str = "localhost";
+pub const LOCAL_IPV4: &str = "127.0.0.1";
 pub const DOCKER_HOSTS: &[&str] = &["postgres", "db"];
 pub const SUGGESTED_NAME: &str = "ateneo";
 pub const MAINTENANCE_DATABASE: &str = "postgres";
@@ -73,11 +74,26 @@ pub fn candidates(env: impl Fn(&str) -> Option<String>, docker: bool) -> Vec<Add
     unique
 }
 
+pub fn is_localhost(host: &str) -> bool {
+    host.trim().eq_ignore_ascii_case(LOCAL_HOST)
+}
+
+pub fn ipv4_instead_of_localhost(address: &Address, timeout: Duration) -> Option<Address> {
+    if !is_localhost(&address.host) {
+        return None;
+    }
+    let ipv4 = Address::new(LOCAL_IPV4, address.port);
+    is_listening(&ipv4.host, ipv4.port, timeout).then_some(ipv4)
+}
+
 pub fn detect(candidates: &[Address], timeout: Duration) -> Vec<Address> {
     candidates
         .iter()
-        .filter(|address| is_listening(&address.host, address.port, timeout))
-        .cloned()
+        .filter_map(|address| {
+            ipv4_instead_of_localhost(address, timeout).or_else(|| {
+                is_listening(&address.host, address.port, timeout).then(|| address.clone())
+            })
+        })
         .collect()
 }
 

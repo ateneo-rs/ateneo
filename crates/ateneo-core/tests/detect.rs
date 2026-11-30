@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use ateneo_core::db::detect::{
     self, Address, DOCKER_HOSTS, ENV_PGDATABASE, ENV_PGHOST, ENV_PGPORT, ENV_PGUSER, LOCAL_HOST,
-    MAINTENANCE_DATABASE, SUGGESTED_NAME,
+    LOCAL_IPV4, MAINTENANCE_DATABASE, SUGGESTED_NAME,
 };
 
 fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
@@ -108,8 +108,7 @@ fn puts_ateneo_first_and_keeps_the_rest_in_order() {
     assert!(detect::database_choices(Vec::new()).is_empty());
 }
 
-#[test]
-fn detect_returns_every_listening_address() {
+fn running() -> Address {
     let url = std::env::var("DATABASE_URL").unwrap();
     let location = url.rsplit_once('@').unwrap().1;
     let (host, port) = location
@@ -118,7 +117,44 @@ fn detect_returns_every_listening_address() {
         .0
         .rsplit_once(':')
         .unwrap();
-    let running = Address::new(host, port.parse().unwrap());
+    Address::new(host, port.parse().unwrap())
+}
+
+#[test]
+fn recognizes_localhost() {
+    assert!(detect::is_localhost("localhost"));
+    assert!(detect::is_localhost(" LocalHost "));
+    assert!(!detect::is_localhost(LOCAL_IPV4));
+    assert!(!detect::is_localhost("localhost.ejemplo.edu"));
+}
+
+#[test]
+fn localhost_becomes_ipv4_when_it_answers() {
+    let running = running();
+    assert_eq!(running.host, LOCAL_IPV4);
+    let timeout = Duration::from_millis(500);
+
+    let local = Address::new(LOCAL_HOST, running.port);
+    assert_eq!(
+        detect::ipv4_instead_of_localhost(&local, timeout),
+        Some(running.clone())
+    );
+    assert_eq!(detect::detect(&[local], timeout), vec![running.clone()]);
+
+    assert_eq!(
+        detect::ipv4_instead_of_localhost(&Address::new(LOCAL_HOST, 1), timeout),
+        None
+    );
+    assert_eq!(
+        detect::ipv4_instead_of_localhost(&Address::new("db.ejemplo.edu", running.port), timeout),
+        None
+    );
+    assert_eq!(detect::ipv4_instead_of_localhost(&running, timeout), None);
+}
+
+#[test]
+fn detect_returns_every_listening_address() {
+    let running = running();
 
     let found = detect::detect(
         &[
