@@ -313,6 +313,8 @@ Cómo se ven y se comportan `init`, `config` y los comandos que vengan después 
 
 "Versiones en 12 meses" cuenta las publicadas en crates.io desde el 29 de noviembre de 2025. "Tamaño" es la cantidad de crates que trae en total, para todas las plataformas y con sus funciones por defecto, y entre paréntesis cuántos no están todavía en nuestro `Cargo.lock`. Todas las licencias de las tablas son compatibles con AGPL-3.0-or-later y están en `deny.toml`.
 
+Criterio para elegir, el de la regla de dependencias de `CLAUDE.md`: mantenida (con versiones en el último año, o estable, de un equipo reconocido, con repositorio activo y sin avisos de seguridad) y de uso amplio. Las dependencias solo de pruebas pueden ser más flexibles. Una librería poco conocida que resuelva algo que las demás no se usa solo como referencia de cómo lo hace.
+
 #### Preguntas interactivas
 
 | Librería | Qué hace | Licencia | Última versión | Versiones en 12 meses | Windows | NO_COLOR | En Cargo.lock | Tamaño |
@@ -371,8 +373,12 @@ Cómo se ven y se comportan `init`, `config` y los comandos que vengan después 
 #### Recomendaciones
 
 - **Seguir con cliclack.** No agrega crates, es la más activa de su grupo junto a demand y ya funciona en conhost, Windows Terminal y ConPTY. Sus dos fallas (símbolos según `WT_SESSION` y el mensaje en inglés) se corrigen con nuestro propio `Theme`, que permite cambiar todos los símbolos y textos. Cambiar a inquire o requestty sumaría crossterm (19 a 25 crates nuevos) sin resolver nada que no resolvamos ya. dialoguer no publica desde hace 15 meses y demand usa la misma base que cliclack, con Windows menos probado.
-- **Detección: anstyle-query, más reglas propias.** Suma un solo crate, viene del equipo de clap y lee NO_COLOR y CLICOLOR_FORCE como dicen sus estándares (solo si no están vacíos). FORCE_COLOR se lee aparte, son dos líneas. VT se sigue activando con nuestro código de `terminal.rs`, porque hay que restaurar el modo al salir y saber si falló. El ancho ya lo da `console` desde la ventana visible, así que terminal_size sobra. supports-unicode no sirve: responde lo contrario de lo que necesitamos en conhost y con salida redirigida. termbg es grande y no hace falta.
-- **Pruebas en el CI: portable-pty + vt100, solo como dependencias de desarrollo.** Son las únicas que funcionan en los tres sistemas con un mismo código, y vt100 permite revisar la pantalla final, no solo bytes sueltos. expectrl tiene una API más cómoda, pero en Windows depende de conpty, que no publica desde 2024. rexpect y pty-process solo sirven en Unix. Nada de esto entra en el binario.
+- **Detección: anstyle-query, más reglas propias.** No publica desde el 13 de noviembre de 2025, pero cumple el criterio: es estable, del equipo de clap (rust-cli), su repositorio publicó anstream y colorchoice en 2026 y no tiene avisos (ver "Revisión de dependencias"). Suma un solo crate, tiene cientos de millones de descargas y lee NO_COLOR y CLICOLOR_FORCE como dicen sus estándares (solo si no están vacíos). Si deja de cumplir, esas mismas reglas se escriben con código propio sobre `std::env`. FORCE_COLOR se lee aparte, son dos líneas. VT se sigue activando con nuestro código de `terminal.rs`, porque hay que restaurar el modo al salir y saber si falló. El ancho ya lo da `console` desde la ventana visible, así que terminal_size sobra. supports-unicode no sirve: responde lo contrario de lo que necesitamos en conhost y con salida redirigida. termbg es grande y no hace falta.
+- **Pruebas en el CI: portable-pty + vt100, solo como dependencias de desarrollo.** Son las únicas que funcionan en los tres sistemas con un mismo código, y vt100 permite revisar la pantalla final, no solo bytes sueltos. Nada de esto entra en el binario.
+  - vt100 cumple sin reservas: versiones en 2026 y más de 20 millones de descargas.
+  - portable-pty no publica desde el 11 de febrero de 2025. Se acepta porque es solo de pruebas, es parte de WezTerm (repositorio con cambios en 2026), es muy usada (más de 30 millones de descargas) y no tiene avisos. Queda en "Revisión de dependencias".
+  - Si deja de cumplir, la alternativa es pty-process en Linux y macOS (versión de octubre de 2026, solo depende de rustix) más un ConPTY propio en Windows con windows-sys (`CreatePseudoConsole`, que ya está en la función `Win32_System_Console` que usamos). portable-pty queda entonces como referencia de cómo manejar ConPTY.
+  - Descartadas: expectrl, porque en Windows depende de conpty, que no publica desde 2024, y es de uso menos amplio; rexpect, porque solo sirve en Unix; winpty-rs, porque solo sirve en Windows, pesa más de 8 MB y es de uso menos amplio.
 
 ### Diseño de la detección
 
@@ -383,7 +389,7 @@ La decisión se toma una sola vez al arrancar, en `terminal.rs`, y luego se impo
 | # | Situación | Modo |
 |---|---|---|
 | 1 | stdin, stdout o stderr no son terminal (cliclack dibuja en stderr, por eso se revisan las tres) | Sin terminal (ver abajo) |
-| 2 | NO_COLOR no vacío, TERM=dumb, CLICOLOR=0 o `--plain` | Sencillo: mismas preguntas, sin colores, sin spinners y con símbolos ASCII |
+| 2 | NO_COLOR no vacío, TERM=dumb, CLICOLOR=0 o `--plain` | Sencillo: preguntas por línea, sin colores, sin spinners y con símbolos ASCII |
 | 3 | Windows y no se pudo activar VT ("Usar consola heredada" o Windows anterior a 10 1511) | Sencillo |
 | 4 | La terminal no muestra Unicode, o `--ascii` o ATENEO_ASCII=1 | Completo con colores y spinners, pero con símbolos ASCII |
 | 5 | Lo demás: Windows Terminal, conhost moderno, VS Code, SSH, Linux, macOS | Completo |
@@ -397,7 +403,7 @@ Sin terminal:
 | Git Bash con mintty | Existe `MSYSTEM` | Error que recomienda `winpty ateneo init` o abrir Git Bash dentro de Windows Terminal |
 | Script, CI, Docker sin `-it` | Lo demás | Modo automático: solo variables ATENEO_* y archivos `*_FILE`; si falta algo, error con la lista de variables que faltan |
 
-El modo automático necesita variables que todavía no existen: `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (con su valor por defecto si faltan, a decidir), y en el paso 3 las del super admin, con la contraseña solo por `ATENEO_ADMIN_PASSWORD_FILE`.
+El modo automático necesita variables que todavía no existen: `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (sus valores por defecto están en "Decisiones"), y en el paso 3 las del super admin, con la contraseña solo por `ATENEO_ADMIN_PASSWORD_FILE`.
 
 #### Cómo reconocer ISE y WinRM
 
@@ -422,19 +428,30 @@ El modo automático necesita variables que todavía no existen: `ATENEO_SITE_LAN
 - **CLICOLOR_FORCE o FORCE_COLOR:** activan los colores aunque la salida esté redirigida o sea CI. Nunca vuelven a encender los spinners ni pasan por encima de NO_COLOR o `--plain`.
 - **Ancho:** siempre el de la ventana visible (`console::Term::size`, que usa `srWindow`) menos una columna, para todo el texto que Ateneo corta por su cuenta.
 - **Spinners:** terminan borrando su línea y escribiendo el resultado con `cliclack::log` (ya está así). En modo sencillo no hay animación: se escribe una línea al empezar y otra al terminar.
-- **TERM=dumb:** cliclack igual mueve el cursor en las selecciones. Si hace falta, el modo sencillo con TERM=dumb puede pasar a preguntas por línea ("escribe el número"); queda a decidir.
+- **Modo sencillo:** no usa las selecciones de cliclack, que mueven el cursor aunque haya TERM=dumb. Cada pregunta es una línea: las opciones van numeradas y se pide "Escribe el número de la opción".
+
+#### Decisiones
+
+Tomadas el 29 de noviembre de 2026.
+
+- **`ATENEO_SITE_LANGUAGE`:** si falta, español.
+- **`ATENEO_TIMEZONE`:** si falta, la zona del sistema si se detecta. Si no se detecta, UTC con un aviso en el registro, y `status` la muestra como pendiente. Para detectarla se usa iana-time-zone, que ya está en `Cargo.lock` como dependencia indirecta, se mantiene (versión de enero de 2026) y lee `/etc/localtime` en Linux, el sistema en macOS y la zona de Windows convertida a su nombre IANA. Al pasarla a dependencia directa se justifica según la regla de `CLAUDE.md`.
+- **Modo sencillo:** siempre preguntas por línea, no solo con TERM=dumb.
+- **Texto del manual:** queda en esta sección hasta que exista el manual de instalación.
 
 #### Pruebas
 
 - **Tabla de la función pura:** cada fila del orden y cada caso sin terminal, incluidos ISE, WinRM, MSYSTEM, consola heredada, NO_COLOR vacío y CLICOLOR_FORCE con salida redirigida.
 - **Trabajo "consola" del CI** (Linux, Windows y macOS), con portable-pty + vt100:
   - Completo: aparecen `┌` y `◇` y hay códigos de color.
-  - Sencillo (`NO_COLOR=1` y `--plain`): no hay códigos de color (`ESC[…m`) ni spinners.
+  - Sencillo (`NO_COLOR=1` y `--plain`): no hay códigos de color (`ESC[…m`) ni spinners, y las selecciones se contestan escribiendo el número.
   - ASCII (`--ascii`): ningún símbolo del tema fuera de ASCII.
   - Automático: con `std::process::Command` y tuberías, funciona con todas las variables y falla con la lista correcta si falta alguna.
 - **PostgreSQL:** los runners de Windows y macOS no tienen contenedores de servicio. Ahí las pruebas con PTY llegan hasta antes de la base, y la instalación completa se prueba en Linux.
 
 #### Texto para el manual de instalación
+
+Queda aquí hasta que exista el manual.
 
 - Ejecuta `ateneo init` en PowerShell normal o en Windows Terminal. No funciona en PowerShell ISE ni dentro de `Enter-PSSession`; para un servidor remoto, conéctate por SSH.
 - En Git Bash usa `winpty ateneo init` o abre Git Bash dentro de Windows Terminal.
@@ -442,18 +459,19 @@ El modo automático necesita variables que todavía no existen: `ATENEO_SITE_LAN
 
 #### Cuándo se programa
 
-- **Al cerrar el paso 2, antes del paso 3.** El paso 3 suma preguntas nuevas (`admin create`, contraseña con confirmación) que conviene que nazcan con los modos y con el modo automático.
+- **En el paso A5, después del CI (A3) y antes del paso 3.** El paso 3 suma preguntas nuevas (`admin create`, contraseña con confirmación) que conviene que nazcan con los modos y con el modo automático.
 - **Archivos que se tocan:**
   - `Cargo.toml` y `crates/ateneo/Cargo.toml`: anstyle-query; portable-pty y vt100 como dependencias de desarrollo; función ToolHelp de windows-sys.
   - `crates/ateneo/src/terminal.rs`, que pasa a `terminal/`:
     - `mod.rs`: modo y función pura.
     - `windows.rs`: VT, procesos antecesores y fuente.
     - `theme.rs`: símbolos Unicode y ASCII, y el mensaje de cancelación en español.
-  - `crates/ateneo/src/prompt.rs`: spinner según el modo.
+  - `crates/ateneo/src/prompt.rs`: spinner según el modo y preguntas por línea del modo sencillo.
   - `crates/ateneo/src/cli.rs` y `main.rs`: `--plain` y `--ascii`.
   - `crates/ateneo/src/init.rs`: modo automático.
   - `crates/ateneo/src/config_cmd.rs`: los mismos mensajes sin terminal.
-  - `crates/ateneo-core/src/config/mod.rs`: variables nuevas.
+  - `crates/ateneo-core/src/config/mod.rs`: `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` con sus valores por defecto.
+  - `crates/ateneo/src/status.rs`: zona horaria pendiente si quedó en UTC por no detectarse.
   - `crates/ateneo/locales/es/consola.ftl`.
   - `crates/ateneo/tests/consola.rs` (nuevo) y `tests/cli.rs`.
   - `.github/workflows/ci.yml`, que todavía no existe.
