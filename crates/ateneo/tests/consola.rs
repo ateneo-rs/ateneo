@@ -1,0 +1,512 @@
+// SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use std::io::{Read, Write};
+use std::num::NonZeroU16;
+use std::path::PathBuf;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+use portable_pty::{Child, CommandBuilder, ExitStatus, MasterPty, PtySize, SlavePty};
+use sqlx::PgPool;
+
+const ROWS: u16 = 60;
+const COLS: u16 = 120;
+const WAIT: Duration = Duration::from_secs(60);
+const QUIET: Duration = Duration::from_millis(400);
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+const CURSOR_REPLY: &[u8] = b"\x1b[1;1R";
+const CANCELLED_CODE: u32 = 130;
+#[cfg(windows)]
+const CONTROL_C_EXIT: u32 = 0xC000_013A;
+const UNICODE_SYMBOLS: &str = "◆■▲◇┌│└●○◻◼▪─╮├╯↑↓◒◐◓◑□";
+#[cfg(windows)]
+const PROBE_VAR: &str = "ATENEO_TEST_CONSOLE_PROBE";
+#[cfg(windows)]
+const PROBE_MARK: &str = "modo-de-consola=";
+
+const REMOVED_VARS: &[&str] = &[
+    "ATENEO_CONFIG",
+    "ATENEO_DOMAIN",
+    "ATENEO_PORT",
+    "ATENEO_DATA_DIR",
+    "ATENEO_DATABASE_URL",
+    "ATENEO_DATABASE_URL_FILE",
+    "ATENEO_DATABASE_MAX_CONNECTIONS",
+    "ATENEO_ASCII",
+    "ATENEO_SITE_LANGUAGE",
+    "ATENEO_TIMEZONE",
+    "MSYSTEM",
+    "NO_COLOR",
+    "CLICOLOR",
+    "CLICOLOR_FORCE",
+    "FORCE_COLOR",
+    "LC_ALL",
+    "LC_CTYPE",
+    "PGHOST",
+    "PGPORT",
+    "PGUSER",
+];
+
+struct Session {
+    child: Box<dyn Child + Send + Sync>,
+    writer: Box<dyn Write + Send>,
+    output: Receiver<Vec<u8>>,
+    parser: vt100::Parser,
+    raw: Vec<u8>,
+    replies: usize,
+    config: PathBuf,
+    slave: Box<dyn SlavePty + Send>,
+    _master: Box<dyn MasterPty + Send>,
+}
+
+impl Session {
+    fn start(name: &str, args: &[&str], vars: &[(&str, &str)]) -> Self {
+        let pair = portable_pty::native_pty_system()
+            .openpty(PtySize {
+                rows: ROWS,
+                cols: COLS,
+                pixel_width: 0,
+                pixel_height: 0,
+            })
+            .unwrap();
+        let config =
+            std::env::temp_dir().join(format!("ateneo-consola-{}-{name}.toml", std::process::id()));
+        let _ = std::fs::remove_file(&config);
+
+        let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_ateneo"));
+        command.args(args);
+        command.cwd(std::env::temp_dir());
+        for var in REMOVED_VARS {
+            command.env_remove(var);
+        }
+        command.env("TERM", "xterm-256color");
+        command.env("LANG", "C.UTF-8");
+        command.env("ATENEO_CONFIG", &config);
+        for (key, value) in vars {
+            command.env(key, value);
+        }
+
+        let child = pair.slave.spawn_command(command).unwrap();
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let writer = pair.master.take_writer().unwrap();
+        let (sender, output) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buffer = [0; 4096];
+            loop {
+                match reader.read(&mut buffer) {
+                    Ok(0) | Err(_) => break,
+                    Ok(read) => {
+                        let _ = sender.send(buffer[..read].to_vec());
+                    }
+                }
+            }
+        });
+
+        Self {
+            child,
+            writer,
+            output,
+            parser: vt100::Parser::new(
+                NonZeroU16::new(ROWS).unwrap(),
+                NonZeroU16::new(COLS).unwrap(),
+                0,
+            ),
+            raw: Vec::new(),
+            replies: 0,
+            config,
+            slave: pair.slave,
+            _master: pair.master,
+        }
+    }
+
+    fn pump(&mut self, timeout: Duration) -> bool {
+        match self.output.recv_timeout(timeout) {
+            Ok(chunk) => {
+                self.parser.process(&chunk);
+                self.raw.extend_from_slice(&chunk);
+                self.answer_cursor_queries();
+                true
+            }
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => false,
+        }
+    }
+
+    fn answer_cursor_queries(&mut self) {
+        let queries = self
+            .raw
+            .windows(CURSOR_QUERY.len())
+            .filter(|window| *window == CURSOR_QUERY)
+            .count();
+        while self.replies < queries {
+            self.send(CURSOR_REPLY);
+            self.replies += 1;
+        }
+    }
+
+    fn settle(&mut self) {
+        while self.pump(QUIET) {}
+    }
+
+    fn contents(&self) -> String {
+        self.parser.screen().contents()
+    }
+
+    fn wait_for_any(&mut self, texts: &[&str]) -> usize {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let screen = self.contents();
+            if let Some(found) = texts.iter().position(|text| screen.contains(text)) {
+                self.settle();
+                return found;
+            }
+            if Instant::now() > deadline {
+                panic!("no apareció ninguno de {texts:?}. Pantalla:\n{screen}");
+            }
+            self.pump(Duration::from_millis(100));
+        }
+    }
+
+    fn wait_for(&mut self, text: &str) {
+        self.wait_for_any(&[text]);
+    }
+
+    fn send(&mut self, bytes: &[u8]) {
+        self.writer.write_all(bytes).unwrap();
+        self.writer.flush().unwrap();
+    }
+
+    fn type_line(&mut self, text: &str) {
+        self.send(format!("{text}\r").as_bytes());
+    }
+
+    fn finish(&mut self) -> ExitStatus {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                self.settle();
+                return status;
+            }
+            if Instant::now() > deadline {
+                let _ = self.child.kill();
+                panic!("ateneo no terminó. Pantalla:\n{}", self.contents());
+            }
+            self.pump(Duration::from_millis(100));
+        }
+    }
+
+    fn cells(&self) -> Vec<vt100::Cell> {
+        let screen = self.parser.screen();
+        (0..ROWS)
+            .flat_map(|row| (0..COLS).filter_map(move |col| screen.cell(row, col).cloned()))
+            .filter(vt100::Cell::has_contents)
+            .collect()
+    }
+
+    fn has_colors(&self) -> bool {
+        self.cells().iter().any(|cell| {
+            cell.fgcolor() != vt100::Color::Default || cell.bgcolor() != vt100::Color::Default
+        })
+    }
+
+    fn has_styles(&self) -> bool {
+        self.cells().iter().any(|cell| {
+            cell.fgcolor() != vt100::Color::Default
+                || cell.bgcolor() != vt100::Color::Default
+                || cell.bold()
+                || cell.dim()
+                || cell.italic()
+                || cell.underline()
+                || cell.inverse()
+        })
+    }
+
+    fn reach_password_by_line(&mut self) {
+        if self.wait_for_any(&["Servidor PostgreSQL", "Servidor ["]) == 0 {
+            self.type_line("1");
+        } else {
+            self.type_line("");
+            self.wait_for("Puerto [");
+            self.type_line("");
+        }
+        self.wait_for("Usuario [");
+        self.type_line("");
+        self.wait_for("Contraseña: ");
+    }
+
+    #[cfg(unix)]
+    fn echo_is_on(&mut self) -> bool {
+        let start = self.raw.len();
+        let mut stty = CommandBuilder::new("stty");
+        stty.arg("-a");
+        let mut child = self.slave.spawn_command(stty).unwrap();
+        let status = child.wait().unwrap();
+        self.settle();
+        assert!(status.success(), "stty -a falló");
+        let text = String::from_utf8_lossy(&self.raw[start..]).into_owned();
+        let flags: Vec<&str> = text
+            .split(|c: char| c.is_whitespace() || c == ';')
+            .collect();
+        assert!(flags.contains(&"icanon"), "stty -a:\n{text}");
+        flags.contains(&"echo") && !flags.contains(&"-echo")
+    }
+
+    #[cfg(windows)]
+    fn echo_is_on(&mut self) -> bool {
+        use windows_sys::Win32::System::Console::{ENABLE_ECHO_INPUT, ENABLE_LINE_INPUT};
+
+        let mut probe = CommandBuilder::new(std::env::current_exe().unwrap());
+        probe.args([
+            "sonda_modo_de_consola",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ]);
+        probe.env(PROBE_VAR, "1");
+        let mut child = self.slave.spawn_command(probe).unwrap();
+        let status = child.wait().unwrap();
+        self.settle();
+        assert!(status.success(), "la sonda falló");
+        let screen = self.contents();
+        let start = screen
+            .find(PROBE_MARK)
+            .expect("la sonda no escribió el modo")
+            + PROBE_MARK.len();
+        let digits: String = screen[start..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        let mode: u32 = digits.parse().unwrap();
+        mode & ENABLE_ECHO_INPUT != 0 && mode & ENABLE_LINE_INPUT != 0
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = std::fs::remove_file(&self.config);
+    }
+}
+
+#[cfg(unix)]
+fn has_sgr(bytes: &[u8]) -> bool {
+    bytes.windows(2).enumerate().any(|(start, pair)| {
+        pair == b"\x1b["
+            && bytes[start + 2..]
+                .iter()
+                .find(|byte| !(byte.is_ascii_digit() || **byte == b';'))
+                == Some(&b'm')
+    })
+}
+
+fn foreign_symbols(screen: &str) -> String {
+    screen
+        .chars()
+        .filter(|c| !c.is_ascii() && !c.is_alphabetic() && !"¿¡«»…".contains(*c))
+        .collect()
+}
+
+fn password(url: &str) -> &str {
+    let userinfo = url.split_once("://").unwrap().1.split_once('@').unwrap().0;
+    let password = userinfo.split_once(':').unwrap().1;
+    assert!(!password.is_empty());
+    password
+}
+
+async fn database_url(pool: &PgPool) -> String {
+    let base = std::env::var("DATABASE_URL").unwrap();
+    let name: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let cut = base.rfind('/').unwrap();
+    format!("{}/{name}", &base[..cut])
+}
+
+#[test]
+#[ignore = "usa una terminal simulada; corre en el trabajo consola del CI"]
+fn full_mode_draws_the_frame_with_colors() {
+    let mut session = Session::start("completo", &["init"], &[]);
+
+    session.wait_for("Idioma del instalador");
+    session.type_line("");
+    session.wait_for("Dominio del repositorio");
+
+    let screen = session.contents();
+    assert!(screen.contains('┌'), "{screen}");
+    assert!(screen.contains('◇'), "{screen}");
+    assert!(session.has_colors(), "{screen}");
+
+    session.send(b"\x03");
+    let status = session.finish();
+    assert!(!status.success());
+    assert!(session.contents().contains("Cancelado. No se cambió nada."));
+    assert!(!session.config.exists());
+}
+
+fn check_plain_mode(name: &str, args: &[&str], vars: &[(&str, &str)]) {
+    let mut session = Session::start(name, args, vars);
+
+    session.wait_for("Escribe el número de la opción");
+    assert!(session.contents().contains("  1. Español"));
+    session.type_line("1");
+    session.wait_for("Dominio del repositorio (por ejemplo");
+    session.type_line("repositorio.ejemplo.edu");
+    session.reach_password_by_line();
+    session.type_line("");
+    session.wait_for_any(&[
+        "¿Qué quieres hacer?",
+        "Nombre de la base de datos",
+        "No se pudo ver la lista",
+    ]);
+
+    let screen = session.contents();
+    assert!(
+        screen.contains("Comprobando el usuario y la contraseña…"),
+        "{screen}"
+    );
+    assert!(!session.has_styles(), "{screen}");
+    assert_eq!(foreign_symbols(&screen), "", "{screen}");
+    #[cfg(unix)]
+    assert!(!has_sgr(&session.raw), "{screen}");
+}
+
+#[test]
+#[ignore = "usa una terminal simulada; corre en el trabajo consola del CI"]
+fn no_color_uses_plain_mode_with_numbered_choices() {
+    check_plain_mode("no-color", &["init"], &[("NO_COLOR", "1")]);
+}
+
+#[test]
+#[ignore = "usa una terminal simulada; corre en el trabajo consola del CI"]
+fn plain_flag_uses_plain_mode_with_numbered_choices() {
+    check_plain_mode("plain", &["init", "--plain"], &[]);
+}
+
+#[test]
+#[ignore = "usa una terminal simulada; corre en el trabajo consola del CI"]
+fn ascii_flag_draws_only_ascii_symbols() {
+    let mut session = Session::start("ascii", &["init", "--ascii"], &[]);
+
+    session.wait_for("Idioma del instalador");
+    session.type_line("");
+    session.wait_for("Dominio del repositorio");
+
+    let screen = session.contents();
+    assert!(screen.contains("+  Instalación de Ateneo"), "{screen}");
+    assert!(
+        !screen.chars().any(|c| UNICODE_SYMBOLS.contains(c)),
+        "{screen}"
+    );
+    assert_eq!(foreign_symbols(&screen), "", "{screen}");
+    assert!(session.has_colors(), "{screen}");
+}
+
+#[test]
+#[ignore = "usa una terminal simulada; corre en el trabajo consola del CI"]
+fn ctrl_c_on_the_plain_password_leaves_echo_on() {
+    let mut session = Session::start("ctrl-c", &["init", "--plain"], &[]);
+
+    session.wait_for("Escribe el número de la opción");
+    session.type_line("1");
+    session.wait_for("Dominio del repositorio (por ejemplo");
+    session.type_line("repositorio.ejemplo.edu");
+    session.reach_password_by_line();
+    session.send(b"secreta");
+    session.settle();
+    session.send(b"\x03");
+    let status = session.finish();
+
+    let screen = session.contents();
+    assert_eq!(status.signal(), None, "{screen}");
+    assert_eq!(status.exit_code(), CANCELLED_CODE, "{screen}");
+    assert!(screen.contains("Cancelado. No se cambió nada."), "{screen}");
+    assert!(!screen.contains("secreta"), "{screen}");
+    assert!(!session.config.exists());
+    assert!(session.echo_is_on(), "{}", session.contents());
+}
+
+#[test]
+#[ignore = "usa una terminal simulada; corre en el trabajo consola del CI"]
+fn ctrl_c_on_a_plain_text_question_leaves_echo_on() {
+    let mut session = Session::start("ctrl-c-texto", &["init", "--plain"], &[]);
+
+    session.wait_for("Escribe el número de la opción");
+    session.type_line("1");
+    session.wait_for("Dominio del repositorio (por ejemplo");
+    session.send(b"repositorio");
+    session.settle();
+    session.send(b"\x03");
+    let status = session.finish();
+
+    let screen = session.contents();
+    assert!(!status.success(), "{screen}");
+    #[cfg(unix)]
+    assert!(status.signal().is_some(), "{screen}");
+    #[cfg(windows)]
+    assert_eq!(status.exit_code(), CONTROL_C_EXIT, "{screen}");
+    assert!(!session.config.exists());
+    assert!(session.echo_is_on(), "{}", session.contents());
+}
+
+#[cfg(windows)]
+#[test]
+#[ignore = "sonda que usan las pruebas de Ctrl+C"]
+fn sonda_modo_de_consola() {
+    use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE};
+
+    if std::env::var_os(PROBE_VAR).is_none() {
+        return;
+    }
+    let mut mode = 0;
+    let read = unsafe { GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mut mode) };
+    assert_ne!(read, 0);
+    println!("{PROBE_MARK}{mode}.");
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
+async fn full_install_in_a_terminal(pool: PgPool) {
+    let url = database_url(&pool).await;
+    let mut session = Session::start("instalacion", &["init"], &[("ATENEO_DATABASE_URL", &url)]);
+
+    session.wait_for("Idioma del instalador");
+    session.type_line("");
+    session.wait_for("Dominio del repositorio");
+    session.type_line("repositorio.ejemplo.edu");
+    session.wait_for("Idioma principal del sitio");
+    session.type_line("");
+    session.wait_for("Zona horaria");
+    if session.contents().contains("Escribir otro") {
+        session.type_line("");
+    } else {
+        session.type_line("America/Guayaquil");
+    }
+    session.wait_for("¿Todo correcto?");
+    session.type_line("");
+    session.wait_for("Siguiente paso: ateneo admin create");
+    let status = session.finish();
+
+    let screen = session.contents();
+    assert!(status.success(), "{screen}");
+    assert!(
+        screen.contains("Conexión a PostgreSQL correcta"),
+        "{screen}"
+    );
+    assert!(screen.contains('◇'), "{screen}");
+    assert!(session.has_colors(), "{screen}");
+    let text = std::fs::read_to_string(&session.config).unwrap();
+    assert!(text.contains("repositorio.ejemplo.edu"), "{text}");
+    let secret = format!(":{}@", password(&url));
+    let raw = String::from_utf8_lossy(&session.raw).into_owned();
+    for shown in [&screen, &raw, &text] {
+        assert!(!shown.contains(&secret), "{shown}");
+        assert!(!shown.contains(&url), "{shown}");
+    }
+    let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(applied > 0);
+}
