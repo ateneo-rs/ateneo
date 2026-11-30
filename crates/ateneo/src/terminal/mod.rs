@@ -179,7 +179,10 @@ pub fn setup(options: Options) -> Setup {
     let _ = DECISION.set(decision);
     console::set_colors_enabled(decision.colors);
     console::set_colors_enabled_stderr(decision.colors);
-    cliclack::set_theme(theme::AteneoTheme);
+    cliclack::set_theme(theme::AteneoTheme::new(match decision.mode {
+        Mode::Full => &theme::UNICODE,
+        _ => &theme::ASCII,
+    }));
 
     Setup {
         #[cfg(windows)]

@@ -84,7 +84,7 @@ Para que el paquete compile sin PostgreSQL ni Node:
 - El paquete incluye `.sqlx/` (y se compila con `SQLX_OFFLINE=true`), `migrations/`, `templates/` y el panel ya compilado en `dist/`.
 - `dist/` está en `.gitignore`. Cargo omite por defecto lo que ignora git, así que `crates/ateneo/Cargo.toml` lo agrega de forma explícita en `include`.
 - Cada paquete pesa menos de 10 MB (límite de crates.io); las tipografías son lo que más pesa.
-- Cada `Cargo.toml` lleva `license = "AGPL-3.0-or-later"`, y las dependencias internas usan `path` y `version`.
+- Cada `Cargo.toml` lleva `license = "AGPL-3.0-or-later"`, salvo `crates/ateneo`, que lleva `"AGPL-3.0-or-later AND MIT"` porque `src/terminal/theme.rs` adapta el tema por defecto de cliclack (MIT, texto en `LICENSES/MIT.txt`). Las dependencias internas usan `path` y `version`.
 - Se publica con `cargo publish --workspace`, que respeta el orden de dependencias.
 
 ## Modelo de datos: piezas nuevas

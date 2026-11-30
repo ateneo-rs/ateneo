@@ -56,7 +56,6 @@ impl<T> Prompt<T> for io::Result<T> {
     fn or_cancel(self) -> Result<T, Exit> {
         self.map_err(|err| {
             if err.kind() == io::ErrorKind::Interrupted {
-                let _ = cliclack::outro_cancel(t("cancelled"));
                 Exit::Cancelled
             } else {
                 Exit::Failed(terminal_error(&err))
