@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+[package]
+name = "ateneo-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+ateneo-core = { path = "../crates/ateneo-core" }
+libfuzzer-sys = "0.4.13"
+toml = "1.2"
+
+[[bin]]
+name = "config_toml"
+path = "fuzz_targets/config_toml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config_set"
+path = "fuzz_targets/config_set.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "database_url"
+path = "fuzz_targets/database_url.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+"\x00"
+"\x0a"
+"postgres://"
+"postgresql://"
+"[database]"
+"domain"
+"port"
+"data_dir"
+"url"
+"url_file"
+"max_connections"
+"="
+"\""
+"@"
+":"
+"/"
+"%"

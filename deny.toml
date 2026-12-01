@@ -10,6 +10,10 @@ allow = [
 ]
 confidence-threshold = 0.93
 
+[[licenses.exceptions]]
+crate = "libfuzzer-sys"
+allow = ["NCSA"]
+
 [advisories]
 yanked = "deny"
 unmaintained = "all"
