@@ -621,7 +621,7 @@ Cada módulo se activa con un interruptor; si depende de otro, Ateneo lo avisa a
 
 ### Reporte de vulnerabilidades
 
-Por reporte privado en GitHub (`SECURITY.md`): respuesta en 7 días, evaluación en 14 y corrección en hasta 90, con protección legal para quien reporte de buena fe.
+Por reporte privado en GitHub (`SECURITY.md`): respuesta en 7 días, evaluación en 14 y corrección en hasta 90. Quien investiga y reporta de buena fe siguiendo la política tiene la protección de `SECURITY.md`, basada en los términos de disclose.io (CC0-1.0): el proyecto considera la investigación autorizada en lo que depende de él, no inicia ni apoya acciones legales por ella ni por errores involuntarios de buena fe, y declara que se siguió la política si un tercero actúa. Se aplica solo a pruebas en instalaciones propias o controladas, sin tocar datos ajenos más allá de lo mínimo, sin interrumpir servicios, sin publicar antes de la corrección o de 90 días y cumpliendo la ley. El proyecto no puede autorizar pruebas en sistemas de terceros ni proteger frente a ellos.
 
 ## Metadatos, identificadores y cosecha
 

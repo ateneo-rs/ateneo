@@ -381,6 +381,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
 
 - **Revisión ASVS completa:** se repasa toda la lista de nivel 2, también lo hecho antes de la etapa S (pasos 1 y 2, etapa A). Cada control queda como "cumple", "no aplica" o "no cumple", con su prueba o su motivo, en `docs/asvs-0.1.md`. Las decisiones pendientes de S2, como la 5.4.3, se cierran aquí.
 - **Auditoría externa:** decidir cuándo (por ejemplo, antes de la primera institución en producción o antes de la 1.0) y con quién (OSTIF, una empresa de seguridad o un grupo universitario), y cómo se financia.
+- **Revisión legal de `SECURITY.md`:** un abogado revisa la sección "Protección para quien investiga de buena fe", en español y en inglés, antes de publicar la 0.1. Está basada en los términos de disclose.io (CC0-1.0) y es un compromiso legal del proyecto.
 
 ## Consola en distintos entornos
 
