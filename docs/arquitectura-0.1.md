@@ -312,7 +312,7 @@ Solo se permiten licencias compatibles con AGPL-3.0-or-later. Quedan fuera GPL-2
 | 2026-11-29 | anstyle-query | Detección de color (paso A5) | 1.1.5 (2025-11-13) | rust-cli/anstyle, del equipo de clap. Activo: el mismo repositorio publicó anstream 1.0.0 (2026-02-11) y colorchoice 1.0.5 (2026-03-13) | Ninguno en rustsec.org | Leer las variables con código propio (unas 20 líneas) | Cumple: estable, de un equipo reconocido y con repositorio activo. Se usa |
 | 2026-11-29 | portable-pty | Pruebas de `init` en una terminal falsa (paso A5), solo de pruebas | 0.9.0 (2025-02-11) | wezterm/wezterm. Con cambios en 2026 (nixpkgs empaqueta versiones del 17 de enero y del 31 de marzo), aunque no publica el crate desde 2025 | Ninguno en rustsec.org; sus dependencias se confirman con cargo-deny en A3 | pty-process (Unix, 0.5.4 de 2026-10-19) más ConPTY propio con windows-sys | Cumple como dependencia de pruebas: no llega al binario, es la única que funciona igual en los tres sistemas y la probamos con `init` real. Se vuelve a revisar en la 0.2 |
 | 2026-11-30 | nix | Leer la configuración de la terminal (eco y modo de línea) en las pruebas de Ctrl+C en Linux y macOS (paso A5), solo de pruebas y solo en Unix, sin funciones por defecto y solo con `term` | 0.28.0 (2024-02-24); la más nueva es 0.32.0 (2026-11-14), con 6 versiones en los últimos 12 meses | nix-rust/nix. Activo; más de 1000 millones de descargas | RUSTSEC-2021-0119 (`getgrouplist`) no afecta a 0.28: está corregido desde 0.23 | `stty -a` en la misma terminal, que falla en macOS porque el sistema revoca la terminal cuando termina el proceso jefe de sesión; o leer el texto de depuración de los indicadores, que es frágil | Cumple como dependencia de pruebas: es estable, de una organización reconocida y con versiones recientes. Se usa la 0.28 porque es la que trae portable-pty (`get_termios` devuelve sus tipos), así no se suma una segunda versión. Se vuelve a revisar junto con portable-pty en la 0.2 |
-| 2026-11-29 | windows-sys | API de Windows (VT, consola, procesos) | 0.61.2 (2025-10-06) | microsoft/windows-rs, de Microsoft | Ninguno | No hay: es la forma oficial de llamar a la API de Windows | Cumple: estable y de Microsoft. Ya es dependencia directa |
+| 2026-11-29 | windows-sys | API de Windows (VT, consola, procesos y, desde A6, permisos de `ateneo.toml` en `ateneo-core`) | 0.61.2 (2025-10-06) | microsoft/windows-rs, de Microsoft | Ninguno | No hay: es la forma oficial de llamar a la API de Windows | Cumple: estable y de Microsoft. Ya es dependencia directa |
 
 ## Consola en distintos entornos
 
@@ -481,6 +481,9 @@ Tomadas el 29 de noviembre de 2026.
 - **`FORCE_COLOR=0` y `CLICOLOR_FORCE=0`:** hoy encienden los colores, porque solo se mira que la variable no esté vacía. Lo normal es que "0" no fuerce nada. Solo afecta al modo automático. Se corrige antes de publicar la 0.1.
 - **Licencias al empaquetar:** el crate publicado y el paquete npm no llevan `LICENSES/MIT.txt`, que pide la licencia MIT del tema derivado de cliclack. `npm/ateneo/package.json` y `README.md` dicen solo AGPL, y para seguir REUSE falta `LICENSES/AGPL-3.0-or-later.txt`. Se resuelve antes de publicar la 0.1, junto con la distribución (paso D).
 - **Instalación completa en Windows y macOS en el CI:** el trabajo `consola` la salta, pero `test-windows` y `test-macos` ya levantan PostgreSQL 17 sin contenedores. Se puede repetir ese paso en `consola` para probar la instalación completa en los tres sistemas.
+- **`ateneo.toml` en un disco sin permisos:** probar a mano `init` y `config set` con `ATENEO_CONFIG` en una memoria FAT32 o exFAT, y en una carpeta de red, para confirmar que dan el error `config-error-protect` y no dejan el archivo ni el `.tmp`. Las pruebas automáticas solo cubren NTFS.
+- **Cuenta del servicio de Windows (paso D):** decidir con qué cuenta corre el servicio (LocalSystem, LocalService, NetworkService o una cuenta virtual `NT SERVICE\ateneo`). Con LocalSystem basta la entrada de SYSTEM; con las demás hay que ver si `ateneo.toml` necesita una entrada propia para esa cuenta y quién la agrega al instalar el servicio.
+- **Falsos positivos de antivirus:** Kaspersky borró el ejecutable de pruebas de consola como `VHO:Trojan-Ransom.Win32.Convagent.gen` y bloqueó su ejecución hasta excluir `target\` también de "Prevención de intrusiones y Firewall". Puede pasar lo mismo con `ateneo.exe`, que cambia permisos de archivos y lanza procesos. Antes de publicar binarios hay que decidir si se firma el código en Windows (y cómo se guarda la clave) y cómo se reportan los falsos positivos a los antivirus principales.
 
 #### Texto para el manual de instalación
 
@@ -489,6 +492,14 @@ Queda aquí hasta que exista el manual.
 - Ejecuta `ateneo init` en PowerShell normal o en Windows Terminal. No funciona en PowerShell ISE ni dentro de `Enter-PSSession`; para un servidor remoto, conéctate por SSH.
 - En Git Bash usa `winpty ateneo init` o abre Git Bash dentro de Windows Terminal.
 - Si rediriges la salida en PowerShell 5.1 (por ejemplo `ateneo status > estado.txt` o `ateneo status | Out-File estado.txt`) y las tildes salen mal, ejecuta antes `[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new()`. Este cambio dura hasta cerrar la ventana; Ateneo nunca lo hace por su cuenta.
+- `ateneo.toml` guarda la contraseña de la base. Si otros usuarios del equipo pueden leerlo, `ateneo status` lo avisa y muestra el comando exacto para tu equipo, con tu usuario y las cuentas que hay que quitar; cópialo tal cual. En Windows tiene esta forma, y funciona en PowerShell y en cmd:
+
+  ```
+  icacls "C:\ruta\ateneo.toml" /inheritance:r /remove:g "*S-1-5-32-545" /grant:r "EQUIPO\usuario:F" "*S-1-5-18:F" "*S-1-5-32-544:F"
+  ```
+
+  `/inheritance:r` quita los permisos heredados de la carpeta, `/remove:g` quita a cada cuenta que podía leerlo (por su SID, para que no dependa del idioma de Windows; en el ejemplo, Usuarios) y `/grant:r` deja control total a tu usuario, SYSTEM (`S-1-5-18`) y Administradores (`S-1-5-32-544`). En Linux y macOS el comando es `chmod 600 "/ruta/ateneo.toml"`. Ateneo no cambia los permisos por su cuenta desde `status`; `init` y `config set` sí dejan el archivo protegido al escribirlo.
+- Guarda `ateneo.toml` en un disco NTFS. En FAT32, exFAT o algunas carpetas de red no se pueden poner permisos, y Ateneo no escribe ahí la contraseña.
 
 #### Cuándo se programa
 
@@ -508,6 +519,23 @@ Queda aquí hasta que exista el manual.
   - `crates/ateneo/locales/es/consola.ftl`.
   - `crates/ateneo/tests/consola.rs` (nuevo) y `tests/cli.rs`.
   - `.github/workflows/ci.yml`: trabajos `consola-linux` y `consola`.
+
+## Permisos de `ateneo.toml`
+
+`ateneo.toml` puede guardar la contraseña de la base, así que solo deben leerlo quien administra Ateneo y el sistema.
+
+- **Al escribir en Windows** (`crates/ateneo-core/src/config/acl.rs`): `create_new` y `replace` abren el archivo (o el `.tmp`) sin compartirlo (`share_mode(0)`), para que nadie más lo abra mientras tanto, y antes de escribir nada le ponen con `SetSecurityInfo` una ACL protegida, que no hereda de la carpeta, con tres entradas de control total: el usuario actual, SYSTEM y Administradores, como hace OpenSSH en Windows. SYSTEM y Administradores quedan para que un futuro servicio o un respaldo puedan leerlo. Al renombrar el `.tmp` dentro del mismo disco, el archivo conserva su ACL, y un `ateneo.toml` anterior a A6 queda protegido con el siguiente `config set`.
+- **Discos sin permisos:** si el disco no guarda permisos (`GetVolumeInformationByHandleW` sin `FILE_PERSISTENT_ACLS`, como FAT32, exFAT o algunas carpetas de red) o la ACL no se puede poner, no se escribe nada: se borra el archivo o el `.tmp` y se muestra `config-error-protect`. Ateneo no guarda la contraseña sin proteger.
+- **Al escribir en Linux y macOS:** el archivo se crea con `0600`, como desde el paso 2.
+- **Aviso en `status`:** antes de conectar a la base, `config::file_access` revisa el archivo, si existe.
+  - En Windows lee la ACL y cuenta como lectores las entradas que permiten leer (`FILE_READ_DATA`, `GENERIC_READ` o `GENERIC_ALL`) a cualquier cuenta que no sea el usuario actual, SYSTEM o Administradores. Una ACL nula cuenta como legible por todos. Las entradas que niegan, o que solo permiten escribir, no cuentan.
+  - En Linux y macOS cuenta cualquier permiso del grupo o de otros (`mode & 0o077`).
+  - El aviso nombra a quién puede leerlo y termina con el comando exacto para arreglarlo: en Windows, `icacls` con `/inheritance:r`, `/remove:g` con el SID de cada lector y `/grant:r` con el nombre real del usuario entre comillas (no `$env:USERNAME`, que falla en PowerShell por los dos puntos), SYSTEM y Administradores por SID; en Linux y macOS, `chmod 600`. El comando funciona en PowerShell y en cmd. `status` nunca cambia los permisos.
+- **Dependencias:** ninguna nueva. `ateneo-core` usa windows-sys solo en Windows, con las funciones `Win32_Security`, `Win32_Security_Authorization`, `Win32_Storage_FileSystem`, `Win32_System_SystemServices` y `Win32_System_Threading`. Se descartó llamar a `icacls.exe` desde Ateneo (su salida depende del idioma y abre otro proceso) y los crates de ACL poco mantenidos.
+- **Pruebas:**
+  - En Windows, `create_new` y `replace` dejan exactamente las tres entradas, sin herencia; `replace` vuelve privado un archivo que heredaba permisos; un archivo con lectura para Usuarios se informa con su nombre y su SID; y la clasificación de entradas tiene su prueba pura.
+  - En Linux y macOS, `0600` es privado y `0644` no.
+  - De punta a punta en los tres sistemas (`tests/cli.rs`): sin aviso con un archivo privado; con aviso, antes de la conexión, al abrirlo; y después de ejecutar el comando del aviso, sin aviso otra vez.
 
 ## Riesgos por plataforma
 
@@ -539,7 +567,7 @@ Problemas conocidos de cada sistema que pueden romper la instalación o el uso. 
 
 | Riesgo | Qué pasa | Plataforma | Solución | Paso |
 |---|---|---|---|---|
-| Permisos de `ateneo.toml` | En Windows el archivo hereda los permisos de la carpeta, y otros usuarios del equipo pueden leer la contraseña de la base | Windows | `init` y `config set` dejan permisos (ACL) solo para el usuario actual. `status` avisa si otros pueden leerlo | A6 |
+| Permisos de `ateneo.toml` | En Windows el archivo hereda los permisos de la carpeta, y otros usuarios del equipo pueden leer la contraseña de la base | Windows | `init` y `config set` dejan una ACL protegida con control total solo para el usuario actual, SYSTEM y Administradores, y no escriben en discos sin permisos. `status` avisa si otros pueden leerlo y muestra el comando para arreglarlo | A6 (hecho) |
 | Comillas en PowerShell | PowerShell interpreta `&` y `;` dentro de una URL sin comillas, y en la 5.1 `curl` es otro comando (`Invoke-WebRequest`) | Windows | El manual pone los ejemplos entre comillas simples y usa `curl.exe` | Manual |
 
 ## Orden de construcción
@@ -555,7 +583,7 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente.
 | A3 | CI en Linux, Windows y macOS | fmt, clippy, pruebas con PostgreSQL, cargo-deny, revisión de SPDX y DCO |
 | A4 | Mensajes de `init` para PostgreSQL | Explicación con PostgreSQL menor que 15 y con el error "peer"; `127.0.0.1` en lugar de `localhost` y aviso de conexión lenta en `status` |
 | A5 | Detección de terminal | Hecho: modos completo, sencillo, ASCII y automático; ISE, WinRM y Git Bash; pruebas de `init` con portable-pty y vt100 (ver "Consola en distintos entornos"). Quedan verificaciones pendientes, anotadas en "Pendiente de verificar" |
-| A6 | Permisos de `ateneo.toml` en Windows | ACL solo para el usuario actual y aviso en `status` |
+| A6 | Permisos de `ateneo.toml` en Windows | Hecho: ACL protegida con control total solo para el usuario actual, SYSTEM y Administradores; error en discos sin permisos; aviso en `status` con el comando para arreglarlo, también en Linux y macOS (ver "Permisos de `ateneo.toml`") |
 | 3 | `auth`, con `admin create` y `admin reset` | Super admin, sesiones, roles y 2FA |
 | 4 | `module` y `jobs` | `trait Module`, `module_migrations`, cola con trabajadores |
 | 5 | `storage` y `text` | Archivos en OCFL y texto de cada página en `file_texts`. Nombres internos seguros, rutas cortas, reintentos y verificación al renombrar, y aviso de rutas largas en `status` |
