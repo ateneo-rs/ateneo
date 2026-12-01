@@ -211,6 +211,50 @@ fn current(doc: &DocumentMut, key: FileKey) -> Option<String> {
         .or_else(|| value.as_integer().map(|n| n.to_string()))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileAccess {
+    Private,
+    #[cfg(windows)]
+    Open {
+        readers: Vec<Reader>,
+        user: String,
+    },
+    #[cfg(unix)]
+    Open {
+        mode: u32,
+    },
+}
+
+#[cfg(windows)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reader {
+    pub name: String,
+    pub sid: String,
+}
+
+pub fn file_access(path: &Path) -> io::Result<Option<FileAccess>> {
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    access(path).map(Some)
+}
+
+#[cfg(windows)]
+fn access(path: &Path) -> io::Result<FileAccess> {
+    super::acl::access(path)
+}
+
+#[cfg(unix)]
+fn access(path: &Path) -> io::Result<FileAccess> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = fs::metadata(path)?.permissions().mode() & 0o777;
+    Ok(if mode & 0o077 == 0 {
+        FileAccess::Private
+    } else {
+        FileAccess::Open { mode }
+    })
+}
+
 pub fn create_new(path: &Path, contents: &str) -> Result<(), ConfigError> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);

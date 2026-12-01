@@ -610,6 +610,75 @@ async fn confirming_utc_also_clears_the_pending_mark(pool: PgPool) {
 }
 
 #[test]
+fn status_warns_when_other_users_can_read_the_config() {
+    let path = temp_path("status-open");
+    ateneo_core::config::create_new(
+        &path,
+        "domain = \"demo.edu\"\n[database]\nurl = \"postgres://nadie:clave@127.0.0.1:1/ninguna\"\n",
+    )
+    .unwrap();
+
+    let private = stdout(&ateneo(Some(&path), &["status"]));
+    assert!(!private.contains("pueden leer"), "{private}");
+
+    open_to_other_users(&path);
+    let text = stdout(&ateneo(Some(&path), &["status"]));
+    let warning = text
+        .lines()
+        .find(|line| line.starts_with("Aviso: otros usuarios de este equipo pueden leer"))
+        .unwrap_or_else(|| panic!("falta el aviso: {text}"));
+    assert!(text.find(warning) < text.find("Conexión: falló"), "{text}");
+    #[cfg(windows)]
+    {
+        assert!(warning.contains("/remove:g \"*S-1-5-32-545\""), "{warning}");
+        assert!(!warning.contains("$env:"), "{warning}");
+    }
+    #[cfg(unix)]
+    assert!(warning.contains("chmod 600"), "{warning}");
+
+    let command = warning
+        .split_once("ejecuta: ")
+        .map(|(_, command)| command)
+        .unwrap();
+    run_in_shell(command);
+    let fixed = stdout(&ateneo(Some(&path), &["status"]));
+    assert!(!fixed.contains("pueden leer"), "{fixed}");
+    fs::remove_file(&path).unwrap();
+}
+
+#[cfg(windows)]
+fn run_in_shell(command: &str) {
+    use std::os::windows::process::CommandExt;
+    let output = Command::new("cmd")
+        .raw_arg(format!("/C {command}"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+}
+
+#[cfg(unix)]
+fn run_in_shell(command: &str) {
+    let output = Command::new("sh").args(["-c", command]).output().unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+}
+
+#[cfg(windows)]
+fn open_to_other_users(path: &Path) {
+    let output = Command::new("icacls")
+        .arg(path)
+        .args(["/grant", "*S-1-5-32-545:R"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+}
+
+#[cfg(unix)]
+fn open_to_other_users(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+#[test]
 fn status_reports_a_failed_connection() {
     let path = temp_path("status-down");
     fs::write(

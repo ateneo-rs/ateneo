@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use ateneo_core::config::{self, Config};
+use ateneo_core::config::{self, Config, FileAccess};
 use ateneo_core::db;
 use ateneo_core::settings;
 
@@ -11,6 +12,10 @@ use crate::exit::{Exit, db_error, query_error};
 use crate::i18n::{t, tr};
 
 const SLOW_CONNECTION: Duration = Duration::from_secs(1);
+#[cfg(windows)]
+const SYSTEM_SID: &str = "S-1-5-18";
+#[cfg(windows)]
+const ADMINISTRATORS_SID: &str = "S-1-5-32-544";
 
 pub async fn run() -> Result<(), Exit> {
     let config = Config::load()?;
@@ -40,6 +45,9 @@ pub async fn run() -> Result<(), Exit> {
             &[("value", config::redact_url(&config.database.url))]
         )
     );
+    if let Some(warning) = access_warning(&config::path()) {
+        println!("{warning}");
+    }
 
     let started = Instant::now();
     let connected = db::connect(&config.database).await;
@@ -167,6 +175,75 @@ fn slow_localhost_warning(elapsed: Duration) -> String {
     )
 }
 
+fn access_warning(path: &Path) -> Option<String> {
+    let message = match config::file_access(path) {
+        Ok(Some(access)) => open_message(path, access)?,
+        Ok(None) => return None,
+        Err(err) => tr(
+            "status-config-access-unknown",
+            &[
+                ("path", path.display().to_string()),
+                ("detail", err.to_string()),
+            ],
+        ),
+    };
+    Some(tr("warning-line", &[("message", message)]))
+}
+
+fn open_message(path: &Path, access: FileAccess) -> Option<String> {
+    let path = path.display().to_string();
+    match access {
+        FileAccess::Private => None,
+        #[cfg(windows)]
+        FileAccess::Open { readers, user } => {
+            let names = if readers.is_empty() {
+                t("status-config-everyone")
+            } else {
+                readers
+                    .iter()
+                    .map(|reader| reader.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let command = icacls_command(&path, &readers, &user);
+            Some(tr(
+                "status-config-open-windows",
+                &[("path", path), ("readers", names), ("command", command)],
+            ))
+        }
+        #[cfg(unix)]
+        FileAccess::Open { mode } => {
+            let command = format!("chmod 600 \"{path}\"");
+            Some(tr(
+                "status-config-open-unix",
+                &[
+                    ("path", path),
+                    ("mode", format!("{mode:o}")),
+                    ("command", command),
+                ],
+            ))
+        }
+    }
+}
+
+#[cfg(windows)]
+fn icacls_command(path: &str, readers: &[config::Reader], user: &str) -> String {
+    let mut command = format!("icacls \"{path}\" /inheritance:r");
+    let removed: Vec<String> = readers
+        .iter()
+        .filter(|reader| !reader.sid.is_empty())
+        .map(|reader| format!("\"*{}\"", reader.sid))
+        .collect();
+    if !removed.is_empty() {
+        command.push_str(" /remove:g ");
+        command.push_str(&removed.join(" "));
+    }
+    command.push_str(&format!(
+        " /grant:r \"{user}:F\" \"*{SYSTEM_SID}:F\" \"*{ADMINISTRATORS_SID}:F\""
+    ));
+    command
+}
+
 fn site_state(state: Option<String>) -> String {
     match state.as_deref() {
         Some("install_incomplete") => t("site-state-install-incomplete"),
@@ -201,5 +278,81 @@ mod tests {
         assert!(warning.starts_with("Aviso: "));
         assert!(warning.contains("2100 ms"));
         assert!(warning.contains("127.0.0.1"));
+    }
+
+    #[test]
+    fn a_private_file_has_no_message() {
+        assert_eq!(
+            open_message(Path::new("ateneo.toml"), FileAccess::Private),
+            None
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_message_names_the_readers_and_quotes_the_real_user() {
+        let message = open_message(
+            Path::new(r"C:\Ateneo\ateneo.toml"),
+            FileAccess::Open {
+                readers: vec![
+                    config::Reader {
+                        name: r"BUILTIN\Usuarios".to_string(),
+                        sid: "S-1-5-32-545".to_string(),
+                    },
+                    config::Reader {
+                        name: "Todos".to_string(),
+                        sid: "S-1-1-0".to_string(),
+                    },
+                ],
+                user: r"EQUIPO\james".to_string(),
+            },
+        )
+        .unwrap();
+
+        assert!(message.contains(r"BUILTIN\Usuarios, Todos"), "{message}");
+        assert!(
+            message.ends_with(
+                r#"icacls "C:\Ateneo\ateneo.toml" /inheritance:r /remove:g "*S-1-5-32-545" "*S-1-1-0" /grant:r "EQUIPO\james:F" "*S-1-5-18:F" "*S-1-5-32-544:F""#
+            ),
+            "{message}"
+        );
+        assert!(!message.contains("$env:"), "{message}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_without_permission_list_is_readable_by_everyone() {
+        let message = open_message(
+            Path::new("ateneo.toml"),
+            FileAccess::Open {
+                readers: Vec::new(),
+                user: r"EQUIPO\james".to_string(),
+            },
+        )
+        .unwrap();
+
+        assert!(message.contains("todos"), "{message}");
+        assert!(
+            message.ends_with(
+                r#"icacls "ateneo.toml" /inheritance:r /grant:r "EQUIPO\james:F" "*S-1-5-18:F" "*S-1-5-32-544:F""#
+            ),
+            "{message}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_unix_message_shows_the_mode_and_chmod() {
+        let message = open_message(
+            Path::new("/etc/ateneo/ateneo.toml"),
+            FileAccess::Open { mode: 0o644 },
+        )
+        .unwrap();
+
+        assert!(message.contains("644"), "{message}");
+        assert!(
+            message.contains(r#"chmod 600 "/etc/ateneo/ateneo.toml""#),
+            "{message}"
+        );
     }
 }

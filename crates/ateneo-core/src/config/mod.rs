@@ -18,7 +18,12 @@ use serde::Deserialize;
 use crate::settings;
 
 pub use error::{ConfigError, InvalidReason};
-pub use file::{Edit, FileKey, NewConfig, create_new, current_value, prepare_edit, replace};
+#[cfg(windows)]
+pub use file::Reader;
+pub use file::{
+    Edit, FileAccess, FileKey, NewConfig, create_new, current_value, file_access, prepare_edit,
+    replace,
+};
 pub use url::{DEFAULT_DATABASE_PORT, DatabaseParts, redact_url, validate_host, validate_name};
 
 pub const DEFAULT_PATH: &str = "ateneo.toml";

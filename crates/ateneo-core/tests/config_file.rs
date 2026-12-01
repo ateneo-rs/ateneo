@@ -122,6 +122,32 @@ fn create_new_and_replace_are_private() {
         fs::metadata(&path).unwrap().permissions().mode() & 0o777,
         0o600
     );
+    assert_eq!(
+        config::file_access(&path).unwrap(),
+        Some(config::FileAccess::Private)
+    );
+    fs::remove_file(&path).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_readable_by_others_is_open() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = temp_path("open-mode");
+    create_new(&path, "domain = \"demo.edu\"\n").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+
+    assert_eq!(
+        config::file_access(&path).unwrap(),
+        Some(config::FileAccess::Open { mode: 0o644 })
+    );
+
+    replace(&path, "domain = \"demo.edu\"\n").unwrap();
+    assert_eq!(
+        config::file_access(&path).unwrap(),
+        Some(config::FileAccess::Private)
+    );
     fs::remove_file(&path).unwrap();
 }
 
