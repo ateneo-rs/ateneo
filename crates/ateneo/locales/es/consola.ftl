@@ -59,6 +59,7 @@ config-error-invalid = `{ $key }` no es válido: { $reason }.
 config-error-conflict = Usa `{ $first }` o `{ $second }`, no los dos a la vez.
 config-error-exists = Ya existe { $path }.
 config-error-write = No se pudo escribir { $path }: { $detail }
+config-error-protect = No se guardó { $path }, porque no se pudo dejar legible solo para tu usuario, SYSTEM y Administradores ({ $detail }). El archivo guarda la contraseña de la base y Ateneo no lo escribe sin proteger. Pasa con discos que no guardan permisos, como FAT32, exFAT o algunas carpetas de red: guárdalo en un disco NTFS o indica otra ruta con ATENEO_CONFIG.
 config-error-unknown-key = `{ $key }` no es una opción de ateneo.toml.
 
 reason-empty = está vacío

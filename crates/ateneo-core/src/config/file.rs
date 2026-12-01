@@ -224,6 +224,12 @@ pub fn create_new(path: &Path, contents: &str) -> Result<(), ConfigError> {
         }
         Err(source) => return Err(write_error(path, source)),
     };
+    #[cfg(windows)]
+    if let Err(source) = super::acl::protect(&file) {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err(protect_error(path, source));
+    }
     if let Err(source) = fill(file, contents) {
         let _ = fs::remove_file(path);
         return Err(write_error(path, source));
@@ -236,11 +242,20 @@ pub fn replace(path: &Path, contents: &str) -> Result<(), ConfigError> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
     private(&mut options);
-    let result = options
-        .open(&temp)
-        .and_then(|file| fill(file, contents))
-        .and_then(|()| fs::rename(&temp, path));
-    if let Err(source) = result {
+    let file = match options.open(&temp) {
+        Ok(file) => file,
+        Err(source) => {
+            let _ = fs::remove_file(&temp);
+            return Err(write_error(path, source));
+        }
+    };
+    #[cfg(windows)]
+    if let Err(source) = super::acl::protect(&file) {
+        drop(file);
+        let _ = fs::remove_file(&temp);
+        return Err(protect_error(path, source));
+    }
+    if let Err(source) = fill(file, contents).and_then(|()| fs::rename(&temp, path)) {
         let _ = fs::remove_file(&temp);
         return Err(write_error(path, source));
     }
@@ -265,11 +280,22 @@ fn write_error(path: &Path, source: io::Error) -> ConfigError {
     }
 }
 
+#[cfg(windows)]
+fn protect_error(path: &Path, source: io::Error) -> ConfigError {
+    ConfigError::Protect {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
 #[cfg(unix)]
 fn private(options: &mut OpenOptions) {
     use std::os::unix::fs::OpenOptionsExt;
     options.mode(0o600);
 }
 
-#[cfg(not(unix))]
-fn private(_options: &mut OpenOptions) {}
+#[cfg(windows)]
+fn private(options: &mut OpenOptions) {
+    use std::os::windows::fs::OpenOptionsExt;
+    options.access_mode(super::acl::ACCESS).share_mode(0);
+}

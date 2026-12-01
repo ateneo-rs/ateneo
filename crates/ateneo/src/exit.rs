@@ -132,6 +132,13 @@ pub fn config_error(err: &ConfigError) -> String {
                 ("detail", source.to_string()),
             ],
         ),
+        ConfigError::Protect { path, source } => tr(
+            "config-error-protect",
+            &[
+                ("path", path.display().to_string()),
+                ("detail", source.to_string()),
+            ],
+        ),
         ConfigError::UnknownKey { key } => {
             tr("config-error-unknown-key", &[("key", key.to_string())])
         }

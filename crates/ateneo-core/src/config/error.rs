@@ -59,6 +59,13 @@ pub enum ConfigError {
         source: io::Error,
     },
 
+    #[error("no se pudieron dejar los permisos de {} solo para tu usuario, SYSTEM y Administradores: {source}", path.display())]
+    Protect {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
     #[error("`{key}` no es una opción de ateneo.toml")]
     UnknownKey { key: String },
 }
