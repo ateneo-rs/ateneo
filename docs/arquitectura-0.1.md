@@ -258,6 +258,8 @@ Versiones vigentes al 27 de noviembre de 2026.
 | panel | `pnpm install --frozen-lockfile`, `pnpm build` y que no haya paquetes MUI X Pro o Premium |
 | paquete | `cargo publish --workspace --dry-run`, para detectar si falta `.sqlx/` o `dist/` |
 | consola | En Linux, Windows y macOS: `init` en modo completo, sencillo, ASCII y automático (ver "Consola en distintos entornos") |
+| fuzz | cargo-fuzz con nightly, solo en Linux: pasada corta en cada push y larga cada semana (ver "S3 · Fuzzing con cargo-fuzz") |
+| zap | OWASP ZAP contra Ateneo en marcha: pasivo en cada push y activo cada semana (ver "S4 · OWASP ZAP") |
 
 Lo que hace el paso A3, en `.github/workflows/ci.yml`:
 
@@ -266,6 +268,7 @@ Lo que hace el paso A3, en `.github/workflows/ci.yml`:
 - **deny:** `deny.toml` tal como está arriba.
 - **reglas del proyecto:** `scripts/check-spdx.sh` revisa el encabezado en los archivos de código (Rust, TOML, SQL, Fluent, YAML, scripts y, cuando existan, los del panel y las plantillas). Los Markdown, JSON, `Cargo.lock` y `LICENSE` quedan fuera. `scripts/check-commits.sh` revisa Conventional Commits y la firma DCO del autor solo en los commits nuevos de cada push o pull request. Los tres primeros commits del repositorio son anteriores a la regla y no se revisan.
 - **panel, paquete y consola** se agregan cuando existan el panel (paso 7), `.sqlx/` y la detección de terminal (A5).
+- **fuzz y zap** se agregan en los pasos S3 y S4 de la etapa de seguridad (ver "Seguridad (etapa S)").
 
 ### `deny.toml`
 
@@ -313,6 +316,71 @@ Solo se permiten licencias compatibles con AGPL-3.0-or-later. Quedan fuera GPL-2
 | 2026-11-29 | portable-pty | Pruebas de `init` en una terminal falsa (paso A5), solo de pruebas | 0.9.0 (2025-02-11) | wezterm/wezterm. Con cambios en 2026 (nixpkgs empaqueta versiones del 17 de enero y del 31 de marzo), aunque no publica el crate desde 2025 | Ninguno en rustsec.org; sus dependencias se confirman con cargo-deny en A3 | pty-process (Unix, 0.5.4 de 2026-10-19) más ConPTY propio con windows-sys | Cumple como dependencia de pruebas: no llega al binario, es la única que funciona igual en los tres sistemas y la probamos con `init` real. Se vuelve a revisar en la 0.2 |
 | 2026-11-30 | nix | Leer la configuración de la terminal (eco y modo de línea) en las pruebas de Ctrl+C en Linux y macOS (paso A5), solo de pruebas y solo en Unix, sin funciones por defecto y solo con `term` | 0.28.0 (2024-02-24); la más nueva es 0.32.0 (2026-11-14), con 6 versiones en los últimos 12 meses | nix-rust/nix. Activo; más de 1000 millones de descargas | RUSTSEC-2021-0119 (`getgrouplist`) no afecta a 0.28: está corregido desde 0.23 | `stty -a` en la misma terminal, que falla en macOS porque el sistema revoca la terminal cuando termina el proceso jefe de sesión; o leer el texto de depuración de los indicadores, que es frágil | Cumple como dependencia de pruebas: es estable, de una organización reconocida y con versiones recientes. Se usa la 0.28 porque es la que trae portable-pty (`get_termios` devuelve sus tipos), así no se suma una segunda versión. Se vuelve a revisar junto con portable-pty en la 0.2 |
 | 2026-11-29 | windows-sys | API de Windows (VT, consola, procesos y, desde A6, permisos de `ateneo.toml` en `ateneo-core`) | 0.61.2 (2025-10-06) | microsoft/windows-rs, de Microsoft | Ninguno | No hay: es la forma oficial de llamar a la API de Windows | Cumple: estable y de Microsoft. Ya es dependencia directa |
+
+## Seguridad (etapa S)
+
+La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora, en cada paso desde el 3 y antes de publicar la 0.1. Se apoya en lo que dice `docs/planificacion.md` (OWASP Top 10 de 2025 y reporte de vulnerabilidades) y lo baja a controles que se pueden comprobar.
+
+### Lo que ya existe
+
+- **Licencias, avisos de seguridad y crates retirados:** cargo-deny en el CI (ver "CI" y "`deny.toml`").
+- **Estado de cada dependencia:** "Revisión de dependencias", antes de cada versión, más la regla de dependencias de `CLAUDE.md`.
+
+### S1 · Reporte de vulnerabilidades
+
+- **`SECURITY.md`** en la raíz del repositorio, en un commit propio después de este plan.
+- **Canal:** por ahora, solo el reporte privado de GitHub ("Report a vulnerability"), que activa el responsable del proyecto en Settings → Security. Más adelante se agregará un correo del proyecto.
+- **Plazos y protección:** los de `docs/planificacion.md`: respuesta en 7 días, evaluación en 14 y corrección en hasta 90, con protección legal para quien reporte de buena fe.
+- **Versiones con arreglos:** mientras Ateneo sea 0.x, solo la última versión publicada recibe arreglos de seguridad.
+
+### S2 · OWASP ASVS nivel 2 en cada paso
+
+- **Norma:** OWASP ASVS 5.0.0 (Application Security Verification Standard), publicada el 30 de mayo de 2025, nivel 2. Capítulos y números confirmados en asvs.owasp.org y en github.com/OWASP/ASVS (`5.0/en`).
+- **Capítulos:** V1 Codificación y saneamiento (Encoding and Sanitization), V2 Validación y lógica de negocio (Validation and Business Logic), V3 Seguridad del frontend web (Web Frontend Security), V4 API y servicios web (API and Web Service), V5 Manejo de archivos (File Handling), V6 Autenticación (Authentication), V7 Sesiones (Session Management), V8 Autorización (Authorization), V9 Tokens autocontenidos (Self-contained Tokens), V10 OAuth y OIDC (OAuth and OIDC), V11 Criptografía (Cryptography), V12 Comunicaciones seguras (Secure Communication), V13 Configuración (Configuration), V14 Protección de datos (Data Protection), V15 Código y arquitectura seguros (Secure Coding and Architecture), V16 Registro de seguridad y manejo de errores (Security Logging and Error Handling) y V17 WebRTC.
+- **Regla:** desde el paso 3, un paso no se marca "Hecho" en "Orden de construcción" si no cumple los controles de nivel 2 de sus capítulos.
+- **Cómo se demuestra:** la sección de cada paso lleva una lista con cada control (por su número, por ejemplo 5.2.1), marcado como "cumple" o "no aplica", y con la prueba o el archivo que lo demuestra. Lo que no se pueda cumplir todavía se anota como decisión pendiente, con motivo, y se revisa en S5.
+
+| Paso | Capítulos ASVS 5.0 | Controles |
+|---|---|---|
+| 3 `auth` | V6 Autenticación, V7 Sesiones, V8 Autorización, V11 Criptografía, V16 Registro | Argon2id y mínimo de 15 caracteres, lista de contraseñas prohibidas, TOTP con 10 códigos de respaldo, bloqueo por intentos fallidos, sesiones que caducan e invalidación al salir, roles permiso por permiso, auditoría de inicios de sesión |
+| 4 `module` y `jobs` | V8, V13 Configuración, V16 | Todo módulo apagado por defecto, permiso para activarlo, sin datos sensibles en la cola ni en los registros |
+| 5 `storage` y `text` | V5 Manejo de archivos, V14 Protección de datos, V1 Codificación y saneamiento | **5.1.1** (L2): documentar por cada punto de subida los tipos y extensiones permitidos y el tamaño máximo, también descomprimido. · **5.2.1** (L1): tamaño máximo, rechazado al recibir y sin guardar el archivo completo. · **5.2.2** (L1, y en L2 para todos los archivos): tipo real por el contenido (bytes mágicos y validación del PDF), no solo por la extensión. · **5.2.3** (L2): en archivos comprimidos, tamaño descomprimido y número de archivos revisados antes de descomprimir. · **5.3.1** (L1): nunca se ejecuta nada subido; los archivos quedan fuera de cualquier carpeta que se sirva o ejecute como código. · **5.3.2** (L1): nombres y rutas internos generados por Ateneo; el nombre original es solo un metadato; nunca se arma una ruta con datos del usuario, ni con `../` ni con rutas absolutas. · **V14**: un archivo embargado o privado no se puede leer por su ruta interna. · **V1**: el texto extraído de los PDF se trata como no confiable al indexarlo y al mostrarlo. · **Decisión pendiente, 5.4.3** (L2, antivirus antes de servir archivos de origen no confiable): solo con un escáner local que no envíe archivos a terceros (por ejemplo ClamAV); se decide en este paso si es una excepción activada por defecto, como el OCR, o si viene desactivado y queda como "no cumple por defecto" en S5 |
+| 6 `items` y `ark` | V2 Validación, V8 | Validación de metadatos y ARK, acceso a cada obra comprobado en el servidor (sin IDOR) |
+| 7 API y panel | V3 Frontend web, V4 API, V5 (5.4.1 y 5.4.2), V7, V8, V12 Comunicaciones, V13 | CSP y cabeceras, cookies `Secure`, `HttpOnly` y `SameSite`, CSRF, límites de la API, TLS; en las descargas, nombre puesto por Ateneo en `Content-Disposition` y codificado según RFC 6266 |
+| 8 `search` | V1, V2, V8 | Consultas sin inyección, límites de tamaño y de resultados, sin obras privadas o embargadas en los resultados |
+| 9 Sitio público | V1, V3, V5 (5.4.1 y 5.4.2), V8 | Autoescape de minijinja, CSP, nada embargado a la vista; descargas con el nombre en `Content-Disposition` codificado según RFC 6266 |
+| 10 OAI-PMH | V4, V2, V8, V1 | Tokens de reanudación validados, solo registros públicos, XML bien codificado |
+| 11 `backup now` | V14, V11, V13, V16 | Aviso de que va sin cifrar, permisos del archivo, registro de quién lo hizo |
+| 12 `ateneo-mod-ai` | V13, V14 | Apagado por defecto, sin conexiones afuera sin configurar |
+
+### S3 · Fuzzing con cargo-fuzz
+
+- **Qué se prueba:** todo lo que lee datos de afuera. Cada objetivo se agrega en el paso que crea ese lector:
+  - **Configuración** (primer objetivo, paso S3 antes del paso 3): `ateneo.toml`, el contenido de los archivos `*_FILE`, la URL de la base y los valores de `config set`.
+  - **Archivos subidos** (paso 5): detección del tipo real, lectura de PDF y extracción de texto, inventarios OCFL.
+  - **Metadatos** (paso 6): formularios, importación y ARK.
+  - **Búsquedas** (paso 8): el analizador de consultas.
+  - **OAI-PMH** (paso 10): parámetros y tokens de reanudación.
+- **Dónde corre:** solo en el CI, en un trabajo `fuzz` en Linux:
+  - una pasada corta de cada objetivo en cada push;
+  - una pasada larga programada cada semana;
+  - el corpus se guarda en la caché del CI, y cada fallo se sube como artefacto con la entrada que lo provocó, y se convierte en una prueba normal al corregirlo.
+- **Nunca en el equipo de desarrollo:** nightly y cargo-fuzz solo se instalan en el CI, nunca en el equipo del responsable del proyecto. Los ejecutables de fuzzing se parecen a lo que buscan los antivirus, y las pasadas largas ocupan el equipo.
+- **Dependencias:** los objetivos viven en su propio crate `fuzz/`, fuera del workspace y del binario. libfuzzer-sys, que trae cargo-fuzz, se justifica con la regla de dependencias de `CLAUDE.md` en el paso S3 y se anota en "Revisión de dependencias".
+
+### S4 · OWASP ZAP
+
+- **Desde cuándo:** desde el paso 7, el primero con servidor HTTP, y se amplía con el sitio público (paso 9).
+- **Cómo corre:** un trabajo `zap` del CI levanta Ateneo con PostgreSQL de servicio, instalado en modo automático con variables de prueba, y lo escanea:
+  - escaneo pasivo (baseline) en cada push;
+  - escaneo activo (full scan) programado cada semana, también con una sesión de prueba del panel.
+- **Falsos positivos:** un archivo de reglas en el repositorio, con el motivo de cada alerta aceptada. Una alerta nueva de riesgo medio o alto hace fallar el trabajo.
+- Las acciones de ZAP se fijan por SHA completo, como las demás.
+
+### S5 · Antes de publicar la 0.1
+
+- **Revisión ASVS completa:** se repasa toda la lista de nivel 2, también lo hecho antes de la etapa S (pasos 1 y 2, etapa A). Cada control queda como "cumple", "no aplica" o "no cumple", con su prueba o su motivo, en `docs/asvs-0.1.md`. Las decisiones pendientes de S2, como la 5.4.3, se cierran aquí.
+- **Auditoría externa:** decidir cuándo (por ejemplo, antes de la primera institución en producción o antes de la 1.0) y con quién (OSTIF, una empresa de seguridad o un grupo universitario), y cómo se financia.
 
 ## Consola en distintos entornos
 
@@ -572,7 +640,7 @@ Problemas conocidos de cada sistema que pueden romper la instalación o el uso. 
 
 ## Orden de construcción
 
-Cada paso deja algo que funciona y se puede probar antes del siguiente.
+Cada paso deja algo que funciona y se puede probar antes del siguiente. Desde el paso 3, además, un paso solo se marca "Hecho" si cumple sus controles de OWASP ASVS nivel 2 (S2, ver "Seguridad (etapa S)").
 
 | # | Paso | Resultado |
 |---|---|---|
@@ -580,19 +648,23 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente.
 | 2 | Binario con `init`, `config`, `config set` y `status` | Instalación por consola y primer informe de salud |
 | A1 | `.gitattributes` | LF en todos los archivos de texto (hecho, ya estaba desde `935b32a`) |
 | A2 | Regla de dependencias en `CLAUDE.md` | Hecho |
-| A3 | CI en Linux, Windows y macOS | fmt, clippy, pruebas con PostgreSQL, cargo-deny, revisión de SPDX y DCO |
-| A4 | Mensajes de `init` para PostgreSQL | Explicación con PostgreSQL menor que 15 y con el error "peer"; `127.0.0.1` en lugar de `localhost` y aviso de conexión lenta en `status` |
+| A3 | CI en Linux, Windows y macOS | Hecho: fmt, clippy, pruebas con PostgreSQL, cargo-deny, revisión de SPDX y DCO |
+| A4 | Mensajes de `init` para PostgreSQL | Hecho: explicación con PostgreSQL menor que 15 y con el error "peer"; `127.0.0.1` en lugar de `localhost` y aviso de conexión lenta en `status` |
 | A5 | Detección de terminal | Hecho: modos completo, sencillo, ASCII y automático; ISE, WinRM y Git Bash; pruebas de `init` con portable-pty y vt100 (ver "Consola en distintos entornos"). Quedan verificaciones pendientes, anotadas en "Pendiente de verificar" |
 | A6 | Permisos de `ateneo.toml` en Windows | Hecho: ACL protegida con control total solo para el usuario actual, SYSTEM y Administradores; error en discos sin permisos; aviso en `status` con el comando para arreglarlo, también en Linux y macOS (ver "Permisos de `ateneo.toml`") |
+| S1 | `SECURITY.md` | Reporte privado de vulnerabilidades por GitHub y versiones con arreglos (ver "Seguridad (etapa S)") |
+| S3 | Fuzzing de la configuración | Crate `fuzz/` con el primer objetivo (`ateneo.toml`, `*_FILE`, URL de la base y `config set`) y trabajo `fuzz` en el CI; nightly y cargo-fuzz solo en el CI |
 | 3 | `auth`, con `admin create` y `admin reset` | Super admin, sesiones, roles y 2FA |
 | 4 | `module` y `jobs` | `trait Module`, `module_migrations`, cola con trabajadores |
 | 5 | `storage` y `text` | Archivos en OCFL y texto de cada página en `file_texts`. Nombres internos seguros, rutas cortas, reintentos y verificación al renombrar, y aviso de rutas largas en `status` |
 | 6 | `items` y `ark` | Obras con su ARK y su resolución |
 | 7 | API y panel | Panel incluido en el binario, depósito desde el panel |
+| S4 | OWASP ZAP | Trabajo `zap` en el CI contra la API y el panel; se amplía al sitio público en el paso 9 |
 | 8 | `search` y `reindex` | Índice Tantivy y `ateneo reindex`. Reintentos al renombrar, fusión de segmentos y límite de archivos abiertos en `status` |
 | 9 | Sitio público | Portada, colecciones, ficha de obra, búsqueda |
 | 10 | OAI-PMH | Cosecha con `dc.identifier` = ARK |
 | 11 | `backup now` | Respaldo local sin cifrar con aviso |
 | 12 | `ateneo-mod-ai` | Módulo vacío registrado y visible en Módulos |
+| S5 | Revisión de seguridad antes de publicar la 0.1 | Lista ASVS nivel 2 completa en `docs/asvs-0.1.md`, decisiones pendientes cerradas y decisión sobre la auditoría externa |
 | D | Distribución, antes de publicar la 0.1 | Binarios musl; binario de Windows con manifiesto `longPathAware`; imagen Docker con tzdata, `TZ` y volúmenes con nombre; servicio systemd con `LimitNOFILE` |
 | M | Manual de instalación | PGDG en Ubuntu 22.04; política de ejecución para npm; PowerShell normal o Windows Terminal (no ISE ni `Enter-PSSession`); comillas y `curl.exe`; UTF-8 al redirigir la salida; `:Z` con SELinux |
