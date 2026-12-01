@@ -1,0 +1,7 @@
+domain = "demo.edu"
+port = 8080
+data_dir = "datos"
+
+[database]
+url = "postgres://ateneo:clave@127.0.0.1:5432/ateneo"
+max_connections = 10
