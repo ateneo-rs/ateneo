@@ -145,6 +145,94 @@ También lleva `status`, `last_error` y `created_at`, necesarios para la pantall
 - Cada área de `ateneo-core` que lo necesita (db, storage, search, jobs, backup) expone su propia revisión de salud, y `module` reúne todas con las de los módulos activos en un único informe.
 - `ateneo status` y el Inicio del panel usan ese mismo informe: base de datos, disco, índice, cola de tareas, último respaldo y módulos.
 
+## Estado del sistema
+
+Todo es solo para ver: Ateneo revisa y avisa, pero nunca cambia nada del servidor. Las revisiones salen del informe único de "Módulos y salud".
+
+### Cómo se muestra
+
+- **Semáforo general:** verde, amarillo o rojo, según el problema más grave.
+- **Primero la causa:** el fallo raíz va arriba como "arregla esto primero", y sus consecuencias van debajo. Por ejemplo, si PostgreSQL no responde, la cola de trabajos y OAI-PMH aparecen como consecuencias, no como problemas aparte.
+- **Cada problema dice:** su gravedad (crítico, aviso o información), qué pasa, por qué falla, a quién afecta y cómo arreglarlo en palabras simples, con el comando exacto cuando haga falta.
+- **Dónde se ve:** cada paso agrega sus revisiones a `ateneo status`. Desde el paso 7 también hay una página de estado en el panel, con un botón "Volver a revisar", un historial corto y avisos internos.
+- **"Certificado":** en toda esta sección significa siempre el certificado SSL/TLS del dominio del repositorio (el que da el candado y el https en el navegador), nunca certificados académicos ni de otro tipo. En la interfaz se muestra como "Certificado de seguridad del sitio (SSL/TLS)".
+
+### Quién lo ve
+
+- La página de estado y `ateneo status` en el panel tienen un permiso propio, "Ver estado del sistema". Por defecto solo lo tiene el super administrador, que puede delegarlo a otras personas como los demás permisos.
+- Nadie más ve versiones, datos del servidor, IP, intentos fallidos ni errores.
+- La ruta pública `/health` solo responde si Ateneo funciona o no, sin ningún detalle (ASVS V8, V13 y V16).
+
+### Encendido y apagado
+
+- **Encendido por defecto:** todo lo que Ateneo revisa de sí mismo y de su servidor.
+- **Apagado por defecto:** lo que consulta a servicios externos: vencimiento del dominio por RDAP, versión nueva de Ateneo y alertas de seguridad. Cada uno tiene en el panel su explicación junto al interruptor (qué consulta, a dónde se conecta y qué datos envía) y pide confirmación antes de activarse, como cualquier conexión externa.
+
+### Revisiones
+
+- **PostgreSQL:** si responde, tiempo de respuesta, versión, tamaño de la base y conexiones usadas frente al máximo. También la fecha de fin de soporte de esa versión, con aviso cuando falte poco:
+
+  | Versión | Fin de soporte |
+  |---|---|
+  | 15 | 2027-11-11 |
+  | 16 | 2028-11-09 |
+  | 17 | 2029-11-08 |
+  | 18 | 2030-11-14 |
+
+- **Cola de trabajos (paso 4):** trabajos pendientes, fallidos y el más antiguo que sigue atascado.
+- **Archivos (paso 5):** carpeta de datos, espacio libre e integridad. Una revisión periódica de checksums detecta archivos dañados o faltantes.
+- **Índice de búsqueda (paso 8):** obras indexadas frente a obras existentes, y la última actualización del índice.
+- **OCR:** si está instalado y funciona, cuando está activado.
+- **OAI-PMH y cosechadores (paso 10):**
+  - si OAI-PMH responde;
+  - la cosecha en curso, en vivo: quién cosecha y cuántas obras lleva entregadas de cuántas;
+  - el historial de cosechas, guardado 90 días: quién, inicio, fin, obras entregadas y si terminó bien o se cortó;
+  - el último contacto de cada cosechador, con semáforo según la frecuencia esperada. El administrador puede indicar esa frecuencia; si no la indica, Ateneo la deduce del historial;
+  - los errores, explicados en palabras simples;
+  - los cosechadores se reconocen por su User-Agent y su dirección, y el administrador puede ponerle nombre a uno desconocido (por ejemplo, "RRAAE");
+  - si un cosechador deja de venir, el aviso sugiere revisar el certificado SSL/TLS del dominio y su cadena intermedia.
+- **Cosechas mientras se administra:** OAI-PMH es solo lectura y lee directamente de PostgreSQL, así que nunca hace falta detener el trabajo de administración.
+  - Una obra editada durante una cosecha se entrega actualizada en la siguiente, según su fecha de cambio.
+  - Una obra pasada a "no publicar por ahora" se entrega como retirada.
+  - Para que un cosechador no vuelva lento el sitio, las entregas van por partes, cada cosechador tiene un límite de velocidad y una parte de las conexiones a la base queda reservada para el panel.
+- **Respaldos (paso 11):** fecha y resultado del último respaldo.
+- **Certificado SSL/TLS del dominio:**
+  - días que faltan para que venza, con umbrales pensados para certificados cortos: el máximo es de 200 días desde 2026, 100 en 2027 y 47 en 2029; Let's Encrypt baja a 64 días desde febrero de 2027 y a 45 desde febrero de 2028;
+  - emisor, dominios que cubre, versión de TLS y si HTTP redirige a HTTPS;
+  - aviso si un certificado gratuito no se renovó al llegar al último tercio de su vida. Let's Encrypt ya no envía correos de vencimiento desde 2025, así que este aviso reemplaza ese correo.
+- **Cadena intermedia del certificado SSL/TLS:** Ateneo comprueba de forma estricta que la cadena esté completa. Si falta el certificado intermedio, explica que en una computadora la página puede abrir bien, pero que algunos celulares y navegadores mostrarán "conexión no segura" y que los cosechadores (como la RRAAE o LA Referencia) no podrán conectarse a recoger las obras. Para arreglarlo, hay que agregar en el servidor el archivo intermedio que entregó el proveedor.
+- **Certificado SSL/TLS de pago:**
+  - Ateneo no lo compra ni lo instala. Se compra con el proveedor, y quien administra el servidor lo configura en Nginx, Apache u otro proxy.
+  - Ateneo le hace las mismas revisiones, con un aviso amarillo unos 30 días antes de que venza, porque la renovación es manual.
+  - La clave privada nunca se sube por el panel.
+  - Con el límite de 200 días (y menos desde 2027), un certificado pagado por un año se reemite e instala varias veces al año.
+- **Dominio y DNS:**
+  - servidores de nombres y la IP a la que apunta el dominio (IPv4 e IPv6), y si coincide con este servidor;
+  - si el dominio pasa por un proxy como Cloudflare. En ese caso explica que el certificado SSL/TLS que se ve es el del proxy, no el del servidor;
+  - una prueba de punta a punta: Ateneo visita su propio `/health` por el dominio. Si la red no permite que el servidor se visite a sí mismo, muestra "no se pudo comprobar".
+- **Vencimiento del dominio:** se consulta por RDAP (para `.ec`, `https://rdap.registry.ec`). Viene apagado por defecto. Si el servicio no responde, muestra "no se pudo consultar".
+- **Servidor:** solo datos, sin detectar fallos de hardware. Sistema operativo, procesador y núcleos, memoria, disco, tiempo encendido, si corre en Docker, zona horaria y hora, versiones de Ateneo y de PostgreSQL, y si el sistema informa que el reloj está sincronizado (importa para la verificación en dos pasos).
+- **Seguridad:** administradores con verificación en dos pasos (por ejemplo, "2 de 3"), intentos fallidos de inicio de sesión en las últimas 24 horas, IP bloqueadas por descargas masivas y permisos de `ateneo.toml`.
+- **Contenido:** embargos que terminan pronto, obras en "no publicar por ahora" y obras sin archivo.
+- **Inicio de sesión con Microsoft (0.2):** al configurarlo se pide la fecha de vencimiento de la clave secreta de la aplicación en Microsoft Entra (máximo 24 meses), y se muestra con semáforo, porque Entra ID no avisa cuando vence.
+- **Versión nueva de Ateneo y alertas de seguridad de la versión instalada:** apagado por defecto.
+
+### Descartado
+
+- Detectar fallos de hardware.
+- Avisos por correo.
+- Arreglos automáticos.
+- Mostrar detalles al público.
+- Instrucciones para instalar certificados SSL/TLS, porque quien administra el servidor ya sabe hacerlo.
+
+### Fase de investigación
+
+- Estudiar si conviene que Ateneo obtenga y renueve él mismo certificados SSL/TLS gratuitos, como hace Caddy.
+
+### Manual
+
+- Si el servidor se apaga por completo, el panel tampoco se ve. El manual explicará cómo usar un monitor externo (por ejemplo, Uptime Kuma) que revise `/health` desde afuera.
+
 ## Texto de los PDF
 
 Al subir un PDF se crea una tarea `text.extract`. Esta tarea guarda el texto de cada página en `file_texts` con `source = pdf` y luego crea una tarea `search.index` para la obra. Los PDF escaneados quedan sin texto hasta que exista el módulo de OCR.
