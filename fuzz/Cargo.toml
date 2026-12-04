@@ -14,7 +14,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
-ateneo-core = { path = "../crates/ateneo-core" }
+ateneo-core = { path = "../crates/ateneo-core", version = "0.1.0" }
 libfuzzer-sys = "0.4.13"
 toml = "1.2"
 
