@@ -667,8 +667,8 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente. Desde el
 | A4 | Mensajes de `init` para PostgreSQL | Hecho: explicación con PostgreSQL menor que 15 y con el error "peer"; `127.0.0.1` en lugar de `localhost` y aviso de conexión lenta en `status` |
 | A5 | Detección de terminal | Hecho: modos completo, sencillo, ASCII y automático; ISE, WinRM y Git Bash; pruebas de `init` con portable-pty y vt100 (ver "Consola en distintos entornos"). Quedan verificaciones pendientes, anotadas en "Pendiente de verificar" |
 | A6 | Permisos de `ateneo.toml` en Windows | Hecho: ACL protegida con control total solo para el usuario actual, SYSTEM y Administradores; error en discos sin permisos; aviso en `status` con el comando para arreglarlo, también en Linux y macOS (ver "Permisos de `ateneo.toml`") |
-| S1 | `SECURITY.md` | Reporte privado de vulnerabilidades por GitHub y versiones con arreglos (ver "Seguridad (etapa S)") |
-| S3 | Fuzzing de la configuración | Crate `fuzz/` con el primer objetivo (`ateneo.toml`, `*_FILE`, URL de la base y `config set`) y trabajo `fuzz` en el CI; nightly y cargo-fuzz solo en el CI |
+| S1 | `SECURITY.md` | Hecho: `SECURITY.md` publicado, con el reporte privado de vulnerabilidades activado en GitHub y las versiones con arreglos (ver "Seguridad (etapa S)") |
+| S3 | Fuzzing de la configuración | Hecho: tres objetivos de la configuración (`config_toml`, `config_set` y `database_url`) en el crate `fuzz/`, que corren en el CI en cada push y cada domingo; corpus en la caché del CI; cargo-deny también para `fuzz/`; nightly y cargo-fuzz solo en el CI (ver "S3 · Fuzzing con cargo-fuzz") |
 | 3 | `auth`, con `admin create` y `admin reset` | Super admin, sesiones, roles y 2FA |
 | 4 | `module` y `jobs` | `trait Module`, `module_migrations`, cola con trabajadores |
 | 5 | `storage` y `text` | Archivos en OCFL y texto de cada página en `file_texts`. Nombres internos seguros, rutas cortas, reintentos y verificación al renombrar, y aviso de rutas largas en `status` |
