@@ -369,6 +369,16 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
   - una pasada corta de cada objetivo en cada push;
   - una pasada larga programada cada semana;
   - el corpus se guarda en la caché del CI, y cada fallo se sube como artefacto con la entrada que lo provocó, y se convierte en una prueba normal al corregirlo.
+- **Lo que hace `.github/workflows/fuzz.yml`:**
+  - corre en cada push a `main`, en cada pull request, los domingos a las 03:00 UTC y a mano (`workflow_dispatch`), con permiso solo de lectura;
+  - un trabajo por objetivo (`config_toml`, `config_set` y `database_url`) en `ubuntu-24.04`, con 45 minutos como máximo;
+  - nightly con fecha fija (`nightly-2026-11-15`) y `cargo install cargo-fuzz --version 0.13.2 --locked`;
+  - 60 segundos por objetivo en push, pull request y lanzamiento a mano, y 1800 en la pasada del domingo, con `fuzz/config.dict`, 10 segundos como máximo por entrada y 2048 MB de memoria;
+  - el corpus de cada objetivo (`fuzz/corpus/<objetivo>`) se restaura de la caché del CI, la carpeta se crea si no existe para que la primera ejecución sin caché no falle, y se vuelve a guardar aunque el fuzzing falle; las regresiones de `crates/ateneo-core/tests/fuzz_regressions/<objetivo>` se agregan como corpus de solo lectura cuando la carpeta existe;
+  - si aparece un fallo, `fuzz/artifacts/<objetivo>` se sube como artefacto y se guarda 30 días;
+  - un trabajo aparte corre cargo-deny sobre `fuzz/Cargo.toml` con el mismo `deny.toml`;
+  - todas las acciones van fijadas por SHA completo, con su versión en comentario.
+- **Pasada semanal y repositorios sin actividad:** GitHub desactiva los workflows programados cuando el repositorio pasa 60 días sin actividad. Si eso pasa, la pasada del domingo se vuelve a activar desde la pestaña Actions.
 - **Nunca en el equipo de desarrollo:** nightly y cargo-fuzz solo se instalan en el CI, nunca en el equipo del responsable del proyecto. Los ejecutables de fuzzing se parecen a lo que buscan los antivirus, y las pasadas largas ocupan el equipo.
 - **Dependencias:** los objetivos viven en su propio crate `fuzz/`, fuera del workspace y del binario. libfuzzer-sys, que trae cargo-fuzz, se justifica con la regla de dependencias de `CLAUDE.md` en el paso S3 y se anota en "Revisión de dependencias".
 
