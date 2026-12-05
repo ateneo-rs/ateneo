@@ -772,7 +772,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 ### Inicio de sesión e intentos fallidos
 
 - **Una sola forma de entrar en la 0.1:** correo y contraseña, y después TOTP o un código de respaldo. Solo `auth::login` crea sesiones. La consola no inicia sesiones; `admin create` y `admin reset` exigen acceso de administrador al servidor.
-- **Mensaje único:** "Correo o contraseña incorrectos", tanto si el correo no existe como si la contraseña es mala. Con un correo inexistente también se calcula un Argon2id, para que el tiempo de respuesta no lo delate.
+- **Mensaje único:** "Correo o contraseña incorrectos", tanto si el correo no existe como si la contraseña es mala o la cuenta no tiene contraseña (`password_hash` vacío, como tendrán los lectores que entran con Google o Microsoft en la 0.2). En los dos últimos casos también se calcula un Argon2id falso, para que el tiempo de respuesta no lo delate.
 - **Límites:**
   - Por cuenta y por IP: desde el 5.º fallo en 15 minutos hay que esperar, y la espera se duplica (1, 2, 4, 8 y como mucho 15 minutos).
   - Por IP, sumando todas las cuentas: 30 fallos en 15 minutos dan 15 minutos de espera.
@@ -780,6 +780,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Entrar bien borra el contador de esa cuenta y esa IP. `admin reset` y un super admin (paso 7) también pueden borrarlo.
 - **Sin bloqueos maliciosos:** una cuenta nunca queda bloqueada para siempre. Las esperas son por cuenta y por IP, así que quien falla a propósito desde otra red no deja afuera a la persona.
 - **Registro:** cada intento queda en `login_attempts`, que se usa para los límites y se borra a los 90 días, y en `audit_log`.
+- **El correo en `login_attempts`** no se guarda en claro ni como SHA-256 simple: los correos se adivinan fácil, y con una copia de la base bastaría calcular el SHA-256 de los correos de la institución para saber quién intentó entrar. Se guarda como HMAC-SHA256 del correo en minúsculas, con una clave secreta de la instalación (ver "Clave de cifrado"). Sigue midiendo 32 bytes, y sirve igual para contar los intentos de una misma cuenta.
 
 ### Verificación en dos pasos
 
@@ -813,6 +814,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 - **Cómo:** cada semilla se cifra con un nonce aleatorio de 96 bits. El id de la cuenta va como dato asociado, para que una semilla copiada a otra cuenta no sirva. Cada fila guarda el `key_id` con que se cifró, para poder cambiar de clave más adelante; el comando para rotarla queda pendiente para S5.
 - **Si se pierde `ateneo.toml`, se pierden todas las verificaciones en dos pasos.** La base sigue bien, pero ninguna semilla se puede leer. En ese caso, `status` avisa que hay semillas guardadas con una clave que ya no está. Los super admins se recuperan con `admin reset` y las demás cuentas las restablece un super admin desde el panel; cada persona vuelve a activar su verificación.
 - **Respaldos:** `ateneo.toml` debe estar en los respaldos, pero guardado aparte del respaldo de la base. Si los dos van juntos, quien obtenga el respaldo tiene a la vez las semillas y la clave. `backup now` (paso 11) nunca incluye `ateneo.toml`. Esto va también al manual de instalación.
+- **Clave para los correos de `login_attempts`:** se deriva de la misma clave, como HMAC-SHA256 de la clave de `[encryption]` con la etiqueta fija `ateneo/login-email/v1`. Así no hay una segunda clave que guardar, y la clave de las semillas nunca se usa directamente para otra cosa. Si la clave cambia o se pierde, los intentos anteriores dejan de coincidir con los nuevos; no es un problema, porque los límites solo miran los últimos 15 minutos.
 
 ### Sesiones
 
@@ -827,6 +829,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - al cambiar la contraseña o la verificación en dos pasos se ofrece cerrar las demás;
   - `admin reset` las cierra todas;
   - quien tiene `security.manage` puede cerrar las sesiones de una persona o de todas (paso 7).
+- **Borrado:** las sesiones cerradas o vencidas se borran a los 90 días, igual que `login_attempts`, porque guardan la IP y el navegador. Hasta el paso 4 las borra el inicio de sesión al crear una sesión nueva; desde el paso 4, una tarea periódica de la cola.
 
 ### Roles y permisos
 
@@ -873,7 +876,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 | `0002_accounts.sql` | `users` (id UUID con `gen_random_uuid()`, `kind` staff o reader, `display_name`, `status` active o disabled, `password_hash`, `password_changed_at`, `mfa_required_since`, fechas). `user_emails` (correo único sin distinguir mayúsculas, con índice sobre `lower(email)`; `is_primary`, `verified_at`). `user_identities` (`provider` y `subject` con clave única, sin uso hasta la 0.2) |
 | `0003_two_factor.sql` | `user_totp` (`user_id`, semilla cifrada, nonce, `key_id`, `confirmed_at`, `last_used_step`). `user_recovery_codes` (`code_hash`, `used_at`) |
 | `0004_roles.sql` | `roles` (`key` única, `name`, `is_builtin`). `role_permissions` (`role_id`, `permission`). `role_assignments` (`user_id`, `role_id`, `assigned_by`, `assigned_at`). Siembra los cinco roles predefinidos |
-| `0005_sessions.sql` | `sessions` (`token_hash` único, `user_id`, `created_at`, `authenticated_at`, `last_seen_at`, `expires_at`, `mfa`, `ip`, `user_agent` recortado a 256 caracteres, `revoked_at`, `revoke_reason`). `login_attempts` (`occurred_at`, `email_hash`, `user_id`, `ip`, `success`, `factor`, `reason`, con índices por correo y por IP). Disparador en `audit_log` que rechaza UPDATE y DELETE |
+| `0005_sessions.sql` | `sessions` (`token_hash` único, `user_id`, `created_at`, `authenticated_at`, `last_seen_at`, `expires_at`, `mfa`, `ip`, `user_agent` recortado a 256 caracteres, `revoked_at`, `revoke_reason`). `login_attempts` (`occurred_at`, `email_hash` con HMAC-SHA256, `user_id`, `ip`, `success`, `factor`, `reason`, con índices por correo y por IP). Disparador en `audit_log` que rechaza UPDATE y DELETE |
 
 ### Inventario criptográfico
 
@@ -884,7 +887,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 | Semillas TOTP | AES-256-GCM, nonce de 96 bits, id de la cuenta como dato asociado | Clave de 256 bits | Clave en `ateneo.toml`; texto cifrado en `user_totp` |
 | Códigos TOTP | HMAC-SHA-1 (RFC 6238); "legado", justificado arriba | Semilla de 160 bits | Se calcula al verificar |
 | Tokens de sesión | SHA-256 del token de 256 bits | — | `sessions.token_hash` |
-| Correos que no existen en el registro | SHA-256 del correo en minúsculas | — | `login_attempts.email_hash` |
+| Correos en `login_attempts` | HMAC-SHA256 del correo en minúsculas | Clave de 256 bits derivada de la de `[encryption]` con HMAC-SHA256 y la etiqueta `ateneo/login-email/v1` | Se calcula al registrar el intento; el resultado queda en `login_attempts.email_hash` |
 | Aleatoriedad | Generador del sistema operativo (CSPRNG) | — | — |
 
 No se usa MD5 para nada, y no se derivan claves de contraseñas.
@@ -893,7 +896,7 @@ No se usa MD5 para nada, y no se derivan claves de contraseñas.
 
 - **Dónde queda:** solo en la base (`audit_log` y `login_attempts`), con fechas en UTC (`timestamptz`). Nada se envía afuera.
   - `audit_log` se conserva mientras exista la instalación.
-  - `login_attempts` se borra a los 90 días.
+  - `login_attempts` y las sesiones cerradas o vencidas se borran a los 90 días, porque guardan la IP.
   - Los lee quien tiene `audit.view` (paso 7).
 - **Eventos:**
   - `auth.login.success` y `auth.login.failure`, con el motivo y el factor;
@@ -904,7 +907,7 @@ No se usa MD5 para nada, y no se derivan claves de contraseñas.
   - `admin.create` y `admin.reset`;
   - `user.create`, `user.disable` y `role.assign`;
   - `authz.denied`.
-- **Nunca se guardan** contraseñas, códigos, semillas ni tokens. Un correo que no existe se guarda como SHA-256. Los nombres con caracteres de control se rechazan al crearlos, y la consola escapa lo que muestra.
+- **Nunca se guardan** contraseñas, códigos, semillas ni tokens. En `login_attempts` el correo se guarda como HMAC-SHA256 con la clave de la instalación, nunca en claro. Los nombres con caracteres de control se rechazan al crearlos, y la consola escapa lo que muestra.
 - **Sin cambios:** un disparador rechaza UPDATE y DELETE en `audit_log`. Límite: el dueño de la base puede quitar el disparador; eso se anota en `docs/asvs-0.1.md`.
 - **Pendiente para S5 (16.4.3):** enviar los registros a un sistema aparte. En la 0.1 quedan en la base y en la salida estándar, que Docker o journald pueden reenviar si quien administra el servidor lo configura.
 
@@ -995,7 +998,7 @@ Estados:
 | 16.2.2 | 2 | Cumple | `timestamptz` en UTC |
 | 16.2.3 | 2 | Cumple | Solo la base |
 | 16.2.4 | 2 | Cumple | Columnas fijas y detalles en JSON |
-| 16.2.5 | 2 | Cumple | Sin secretos; correos inexistentes como SHA-256 |
+| 16.2.5 | 2 | Cumple | Sin secretos; los correos de `login_attempts` como HMAC-SHA256 con una clave de la instalación, para que una copia de la base no revele quién intentó entrar |
 | 16.3.1 | 2 | Cumple | Cada intento, con el motivo y el factor |
 | 16.3.2 | 2 | Cumple | `authz.denied` |
 | 16.3.3 | 2 | Cumple | `auth.throttled` |
@@ -1003,7 +1006,7 @@ Estados:
 | 16.4.1 | 2 | Cumple | Consultas con parámetros, nombres sin caracteres de control y salida escapada |
 | 16.4.2 | 2 | Excepción | Disparador "solo agregar"; el dueño de la base puede quitarlo |
 | 16.4.3 | 2 | Pendiente S5 | Envío a un sistema aparte |
-| 16.5.1 | 2 | Cumple | Mensaje único y tiempo parejo |
+| 16.5.1 | 2 | Cumple | Mensaje único y tiempo parejo, también para cuentas sin contraseña |
 | 16.5.2 | 2 | Cumple | Sin base no entra nadie |
 | 16.5.3 | 2 | Cumple | Si un permiso no se puede comprobar, se niega |
 
@@ -1022,7 +1025,8 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - no se normaliza nada;
   - una contraseña de la lista se rechaza aunque cambien las mayúsculas, y también una que tenga "ateneo", el dominio, el nombre o la parte del correo;
   - se acepta cualquier composición.
-- **Argon2id:** el hash empieza con `$argon2id$v=19$m=47104,t=1,p=1`; se vuelve a calcular si cambian los parámetros; un correo inexistente da el mismo error que una contraseña mala.
+- **Argon2id:** el hash empieza con `$argon2id$v=19$m=47104,t=1,p=1`; se vuelve a calcular si cambian los parámetros; un correo inexistente y una cuenta sin contraseña dan el mismo error que una contraseña mala, y también pasan por Argon2id.
+- **Correo en `login_attempts`:** mide 32 bytes; el mismo correo con otras mayúsculas da el mismo valor; con otra clave da otro valor; no coincide con el SHA-256 simple del correo.
 - **TOTP:**
   - los vectores de RFC 6238 en SHA-1 (y en SHA-256, para probar la función);
   - un código no sirve dos veces;
@@ -1043,7 +1047,8 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - salir funciona y desactivar cierra todo;
   - la sexta sesión cierra la más antigua;
   - volver a autenticarse cambia el token;
-  - la opción de cerrar las demás funciona.
+  - la opción de cerrar las demás funciona;
+  - las sesiones cerradas o vencidas hace más de 90 días se borran, y las abiertas y las recientes no.
 - **Intentos fallidos:** desde el 5.º fallo aparece la espera, se duplica hasta 15 minutos, otra IP no se ve afectada, y entrar bien o `admin reset` borra el contador.
 - **Roles:**
   - el super admin puede todo;

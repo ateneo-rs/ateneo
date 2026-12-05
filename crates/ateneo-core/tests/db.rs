@@ -9,14 +9,30 @@ async fn migrations_create_central_tables(pool: PgPool) {
 
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT tablename::text FROM pg_tables \
-         WHERE schemaname = 'public' AND tablename IN ('settings', 'audit_log') \
+         WHERE schemaname = 'public' AND tablename <> '_sqlx_migrations' \
          ORDER BY tablename",
     )
     .fetch_all(&pool)
     .await
     .unwrap();
 
-    assert_eq!(tables, ["audit_log", "settings"]);
+    assert_eq!(
+        tables,
+        [
+            "audit_log",
+            "login_attempts",
+            "role_assignments",
+            "role_permissions",
+            "roles",
+            "sessions",
+            "settings",
+            "user_emails",
+            "user_identities",
+            "user_recovery_codes",
+            "user_totp",
+            "users",
+        ]
+    );
 }
 
 #[sqlx::test(migrations = false)]
