@@ -307,9 +307,11 @@ Versiones vigentes al 27 de noviembre de 2026.
 | clap | 4.6 | MIT OR Apache-2.0 | Comandos de la consola |
 | serde / serde_json | 1.0 | MIT OR Apache-2.0 | Serialización |
 | toml | 1.2 | MIT OR Apache-2.0 | `ateneo.toml` |
-| argon2 | 0.6 | MIT OR Apache-2.0 | Contraseñas |
-| totp-rs | 6.0 | MIT | 2FA |
-| rand | 0.10 | MIT OR Apache-2.0 | ARK, códigos de respaldo y tokens |
+| argon2 | 0.6 | MIT OR Apache-2.0 | Contraseñas y códigos de respaldo |
+| hmac / sha1 | 0.13 / 0.11 | MIT OR Apache-2.0 | TOTP propio (RFC 6238) |
+| aes-gcm | 0.11 | Apache-2.0 OR MIT | Cifrado de las semillas TOTP |
+| subtle | 2.6 | BSD-3-Clause | Comparación de códigos en tiempo constante |
+| rand | 0.10 | MIT OR Apache-2.0 | ARK, semillas, códigos de respaldo y tokens |
 | pdf-extract | 0.12 | MIT | Texto de cada página |
 | lopdf | 0.47 | MIT | Lectura de PDF |
 | quick-xml | 0.42 | MIT | OAI-PMH |
@@ -408,6 +410,15 @@ Solo se permiten licencias compatibles con AGPL-3.0-or-later. Quedan fuera GPL-2
 | 2026-12-01 | arbitrary | Llega con libfuzzer-sys (paso S3); no se usa directamente | 1.5.0 (2026-10-06) | rust-fuzz/arbitrary, de la organización rust-fuzz | Sin página en rustsec.org; cargo-deny lo revisa en el CI | No hay: libfuzzer-sys la exige | Cumple: activa, de una organización reconocida y con licencia `MIT OR Apache-2.0` |
 | 2026-12-01 | jobserver | Llega con `cc` (función `parallel`, que pide libfuzzer-sys) para compilar libFuzzer (paso S3) | 0.1.35 (2026-07-06) | rust-lang/jobserver-rs, de la organización rust-lang | Sin página en rustsec.org; cargo-deny lo revisa en el CI | No hay: `cc` la exige con esa función | Cumple: activa, del equipo de Rust y con licencia `MIT OR Apache-2.0` |
 | 2026-12-01 | cargo-fuzz | Herramienta que compila y corre los objetivos, solo en el CI (`cargo install --locked --version 0.13.2`) | 0.13.2 (2026-06-09) | rust-fuzz/cargo-fuzz, de la organización rust-fuzz | Sin página en rustsec.org | Llamar a `cargo rustc` con las opciones de sanitizador a mano | Cumple: herramienta de una organización reconocida, con licencia `MIT OR Apache-2.0`. No es dependencia de ningún crate y nunca se instala en los equipos de desarrollo |
+| 2026-12-05 | argon2 | Contraseñas y códigos de respaldo (paso 3) | 0.6.0 (2026-08-27), con 7 versiones en los últimos 12 meses | RustCrypto/password-hashes, de la organización RustCrypto | Ninguno en rustsec.org | PBKDF2 o scrypt, peor valorados en el Apéndice C de ASVS | Cumple: activa, de una organización reconocida y con licencia `MIT OR Apache-2.0`. Trae password-hash, blake2 y base64ct, también de RustCrypto |
+| 2026-12-05 | hmac y sha1 | TOTP propio según RFC 6238 (paso 3) | 0.13.0 (2026-03-29) y 0.11.0 (2026-03-27) | RustCrypto/MACs y RustCrypto/hashes | Ninguno en rustsec.org | totp-rs (ver su fila) | Cumple: activas, de RustCrypto y con licencia `MIT OR Apache-2.0`. Ya estaban en `Cargo.lock` como dependencias indirectas; pasan a directas |
+| 2026-12-05 | aes-gcm | Cifrado de las semillas TOTP (paso 3) | 0.11.1 (2026-08-21) | RustCrypto/AEADs | RUSTSEC-2023-0096 (texto expuesto en `decrypt_in_place_detached`), corregido desde 0.10.3 | ChaCha20-Poly1305, que no figura entre los cifrados aprobados del Apéndice C | Cumple: activa, de RustCrypto y con licencia `Apache-2.0 OR MIT` |
+| 2026-12-05 | rand | Semillas, códigos de respaldo y tokens (paso 3) | 0.10.4 (2026-11-15), con 15 versiones en los últimos 12 meses | rust-random/rand | RUSTSEC-2026-0097 (solo con la función `log` y un logger propio que use `rand::rng()`), corregido desde 0.10.1 | getrandom directamente, más el muestreo uniforme propio | Cumple: activa y de una organización reconocida. Ya estaba en `Cargo.lock`. Se usa sin la función `log` |
+| 2026-12-05 | sha2 | Hash de los tokens de sesión y de los correos inexistentes (paso 3) | 0.11.3 (2026-11-30) | RustCrypto/hashes | RUSTSEC-2021-0100, corregido desde 0.9.8 | No hay mejor | Cumple: activa y de RustCrypto. Ya estaba en `Cargo.lock`; pasa a directa |
+| 2026-12-05 | uuid y time | Funciones `uuid` y `time` de sqlx para las tablas de cuentas y sesiones (paso 3) | 1.29.3 (2026-11-16) y 0.3.55 (2026-08-01) | uuid-rs/uuid y time-rs/time | uuid: ninguno; time: RUSTSEC-2026-0009 (formato RFC 2822), corregido desde 0.3.47 | chrono, para las fechas | Cumple: activas, muy usadas y con licencias `Apache-2.0 OR MIT` y `MIT OR Apache-2.0` |
+| 2026-12-05 | totp-rs | Se evaluó para TOTP (paso 3) | 6.0.0 (2026-08-06) | constantoine/totp-rs, de una persona; activo (último cambio el 2026-10-30) | RUSTSEC-2022-0018, corregido desde 1.1.0 | TOTP propio con hmac y sha1 | No se usa: el TOTP es propio, de pocas líneas y probado con los vectores de RFC 6238. totp-rs queda solo como referencia |
+| 2026-12-05 | subtle | Comparar los códigos TOTP y de respaldo en tiempo constante (paso 3) | 2.6.1 (2024-06-24) | dalek-cryptography/subtle, del equipo dalek-cryptography; sin cambios desde agosto de 2024 porque es pequeña y madura, no porque esté abandonada | Ninguno en rustsec.org | Una comparación propia, que el compilador puede optimizar hasta que deje de ser de tiempo constante | Cumple: estable, de un equipo reconocido y con licencia `BSD-3-Clause`. Ya estaba en `Cargo.lock` por RustCrypto; pasa a directa sin agregar nada nuevo |
+| 2026-12-05 | Lista de contraseñas de SecLists (datos, no crate) | Contraseñas prohibidas (paso 3): las 10 908 de 15 o más caracteres de `xato-net-10-million-passwords-1000000.txt` | Repositorio con cambios el 2026-12-05 | danielmiessler/SecLists | No aplica | Top de NCSC (solo 331 de 15 o más caracteres) o Pwdb (5406) | Cumple: licencia MIT, aviso de copyright en `LICENSES/MIT.txt` y `ateneo-core` con `AGPL-3.0-or-later AND MIT` |
 
 ## Seguridad (etapa S)
 
@@ -434,7 +445,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
 
 | Paso | Capítulos ASVS 5.0 | Controles |
 |---|---|---|
-| 3 `auth` | V6 Autenticación, V7 Sesiones, V8 Autorización, V11 Criptografía, V16 Registro | Argon2id y mínimo de 15 caracteres, lista de contraseñas prohibidas, TOTP con 10 códigos de respaldo, bloqueo por intentos fallidos, sesiones que caducan e invalidación al salir, roles permiso por permiso, auditoría de inicios de sesión |
+| 3 `auth` | V6 Autenticación, V7 Sesiones, V8 Autorización, V11 Criptografía, V16 Registro | Argon2id y mínimo de 15 caracteres, lista de contraseñas prohibidas, TOTP con 10 códigos de respaldo, bloqueo por intentos fallidos, sesiones que caducan e invalidación al salir, roles permiso por permiso, auditoría de inicios de sesión. Lista completa en "Autenticación (paso 3)" |
 | 4 `module` y `jobs` | V8, V13 Configuración, V16 | Todo módulo apagado por defecto, permiso para activarlo, sin datos sensibles en la cola ni en los registros |
 | 5 `storage` y `text` | V5 Manejo de archivos, V14 Protección de datos, V1 Codificación y saneamiento | **5.1.1** (L2): documentar por cada punto de subida los tipos y extensiones permitidos y el tamaño máximo, también descomprimido. · **5.2.1** (L1): tamaño máximo, rechazado al recibir y sin guardar el archivo completo. · **5.2.2** (L1, y en L2 para todos los archivos): tipo real por el contenido (bytes mágicos y validación del PDF), no solo por la extensión. · **5.2.3** (L2): en archivos comprimidos, tamaño descomprimido y número de archivos revisados antes de descomprimir. · **5.3.1** (L1): nunca se ejecuta nada subido; los archivos quedan fuera de cualquier carpeta que se sirva o ejecute como código. · **5.3.2** (L1): nombres y rutas internos generados por Ateneo; el nombre original es solo un metadato; nunca se arma una ruta con datos del usuario, ni con `../` ni con rutas absolutas. · **V14**: un archivo embargado o privado no se puede leer por su ruta interna. · **V1**: el texto extraído de los PDF se trata como no confiable al indexarlo y al mostrarlo. · **Decisión pendiente, 5.4.3** (L2, antivirus antes de servir archivos de origen no confiable): solo con un escáner local que no envíe archivos a terceros (por ejemplo ClamAV); se decide en este paso si es una excepción activada por defecto, como el OCR, o si viene desactivado y queda como "no cumple por defecto" en S5 |
 | 6 `items` y `ark` | V2 Validación, V8 | Validación de metadatos y ARK, acceso a cada obra comprobado en el servidor (sin IDOR) |
@@ -650,7 +661,7 @@ Tomadas el 29 de noviembre de 2026.
 - **`Enter-PSSession`:** prueba manual con `Enter-PSSession localhost`. Necesita WinRM activado, y no se activa en el equipo de desarrollo, así que queda pendiente hasta tener un equipo de pruebas con WinRM.
 - **Ctrl+C en Linux y macOS: verificado** en el run del CI de `9531199`, con todos los trabajos en verde. En el run anterior, las pruebas `ctrl_c_on_the_plain_password_leaves_echo_on` y `ctrl_c_on_a_plain_text_question_leaves_echo_on` fallaron en macOS con `Bad file descriptor`, al lanzar `stty -a` en la terminal ya revocada. Desde `9531199` leen la configuración desde el lado maestro.
 - **`FORCE_COLOR=0` y `CLICOLOR_FORCE=0`:** hoy encienden los colores, porque solo se mira que la variable no esté vacía. Lo normal es que "0" no fuerce nada. Solo afecta al modo automático. Se corrige antes de publicar la 0.1.
-- **Licencias al empaquetar:** el crate publicado y el paquete npm no llevan `LICENSES/MIT.txt`, que pide la licencia MIT del tema derivado de cliclack. `npm/ateneo/package.json` y `README.md` dicen solo AGPL, y para seguir REUSE falta `LICENSES/AGPL-3.0-or-later.txt`. Se resuelve antes de publicar la 0.1, junto con la distribución (paso D).
+- **Licencias al empaquetar:** el crate publicado y el paquete npm no llevan `LICENSES/MIT.txt`, que pide la licencia MIT del tema derivado de cliclack y, desde el paso 3, la de la lista de contraseñas de SecLists en `ateneo-core`. `npm/ateneo/package.json` y `README.md` dicen solo AGPL, y para seguir REUSE falta `LICENSES/AGPL-3.0-or-later.txt`. Se resuelve antes de publicar la 0.1, junto con la distribución (paso D).
 - **Instalación completa en Windows y macOS en el CI:** el trabajo `consola` la salta, pero `test-windows` y `test-macos` ya levantan PostgreSQL 17 sin contenedores. Se puede repetir ese paso en `consola` para probar la instalación completa en los tres sistemas.
 - **`ateneo.toml` en un disco sin permisos:** probar a mano `init` y `config set` con `ATENEO_CONFIG` en una memoria FAT32 o exFAT, y en una carpeta de red, para confirmar que dan el error `config-error-protect` y no dejan el archivo ni el `.tmp`. Las pruebas automáticas solo cubren NTFS.
 - **Cuenta del servicio de Windows (paso D):** decidir con qué cuenta corre el servicio (LocalSystem, LocalService, NetworkService o una cuenta virtual `NT SERVICE\ateneo`). Con LocalSystem basta la entrada de SYSTEM; con las demás hay que ver si `ateneo.toml` necesita una entrada propia para esa cuenta y quién la agrega al instalar el servicio.
@@ -707,6 +718,366 @@ Queda aquí hasta que exista el manual.
   - En Windows, `create_new` y `replace` dejan exactamente las tres entradas, sin herencia; `replace` vuelve privado un archivo que heredaba permisos; un archivo con lectura para Usuarios se informa con su nombre y su SID; y la clasificación de entradas tiene su prueba pura.
   - En Linux y macOS, `0600` es privado y `0644` no.
   - De punta a punta en los tres sistemas (`tests/cli.rs`): sin aviso con un archivo privado; con aviso, antes de la conexión, al abrirlo; y después de ejecutar el comando del aviso, sin aviso otra vez.
+
+## Autenticación (paso 3)
+
+Plan aprobado el 5 de diciembre de 2026.
+
+### Alcance
+
+Todavía no hay servidor web: Axum, el panel y las cookies llegan en el paso 7. Este paso construye en `crates/ateneo-core/src/auth/` toda la lógica, con sus pruebas, más los comandos de consola. Las pantallas usan esa lógica en el paso 7.
+
+| Entra en el paso 3 | Queda para después |
+|---|---|
+| Cuentas del personal con correo y contraseña: Argon2id, 15 caracteres como mínimo, lista de contraseñas prohibidas y palabras del contexto | Formulario de inicio de sesión, cookies, CSRF y botón de salir (paso 7) |
+| Inicio de sesión en el núcleo: contraseña, luego TOTP o código de respaldo, límite de intentos y registro | Pantalla para activar la verificación en dos pasos con el código QR dibujado (paso 7). El núcleo ya entrega la clave manual y el enlace `otpauth://` |
+| Sesiones: crear, comprobar, renovar, caducar, cerrar una o todas, y límite por cuenta | Pantallas "Usuarios y roles", "Mis sesiones" y "Seguridad" (paso 7) |
+| Verificación en dos pasos con TOTP propio y 10 códigos de respaldo | Inicio de sesión con Google y Microsoft, `user_identities` en uso y cuentas de lector (0.2) |
+| Roles predefinidos y personalizados, catálogo de permisos, delegación y super admin con todos los permisos | Revisión externa de contraseñas filtradas (Have I Been Pwned), apagada por defecto, después de la 0.1 |
+| `ateneo admin create`, `ateneo admin reset`, las preguntas del super admin en `init` y el resumen de cuentas en `status` | Bloqueo de IP por descargas masivas con `blocked_ips` (pasos 7 y 9) |
+
+### Consola
+
+Los comandos usan los modos de "Consola en distintos entornos": completo, sencillo, ASCII y automático. Ctrl+C en cualquier pregunta muestra "Cancelado. No se cambió nada." y sale con 130. `admin create` y `admin reset` necesitan una instalación hecha; si falta, dicen "Primero ejecuta `ateneo init`".
+
+- **`ateneo init`:** después de la base, pregunta el nombre completo, el correo y la contraseña del super admin (oculta y con confirmación), como en el mockup de `docs/planificacion.md`, y sigue con el idioma, la zona horaria y "¿Todo correcto?". Nada se escribe hasta confirmar. La instalación y la cuenta se guardan en la misma transacción, y el sitio queda "recién instalado" (`fresh`). En modo automático:
+  - con `ATENEO_ADMIN_NAME`, `ATENEO_ADMIN_EMAIL` y `ATENEO_ADMIN_PASSWORD_FILE`, crea la cuenta;
+  - sin ninguna de las tres, instala sin cuenta, deja el sitio en `install_incomplete` y termina con "Siguiente paso: `ateneo admin create`";
+  - con solo alguna, da error con la lista de las que faltan.
+- **`ateneo admin create`:** usa las mismas preguntas y validaciones de `init`, con un resumen "¿Crear este super administrador?".
+  - Si el correo ya existe, sugiere `admin reset`.
+  - Si ya hay otros super admins, lo dice ("Ya hay 2 super administradores; esta será una cuenta de emergencia") y sigue.
+  - Si es la primera cuenta, el sitio pasa a `fresh`.
+  - Queda en la auditoría como `admin.create`, con actor consola.
+  - En modo automático usa las tres `ATENEO_ADMIN_*`; si falta alguna, muestra la lista y los mensajes de ISE, WinRM y Git Bash.
+- **`ateneo admin reset [correo]`:** solo para super admins; a las demás cuentas las restablece un super admin desde el panel (paso 7).
+  - Sin correo y con terminal, muestra la lista de super admins para elegir.
+  - Pide la nueva contraseña y su confirmación.
+  - Antes de confirmar avisa: "Se cambiará la contraseña, se desactivará la verificación en dos pasos y sus códigos de respaldo, y se cerrarán sus N sesiones abiertas". Todo pasa en una transacción, junto con borrar los intentos fallidos de esa cuenta.
+  - Como el super admin queda sin verificación en dos pasos, sus días de gracia vuelven a empezar (ver "Verificación en dos pasos obligatoria").
+  - En modo automático pide el correo (como argumento o en `ATENEO_ADMIN_EMAIL`), `ATENEO_ADMIN_PASSWORD_FILE` y `--yes`, como `config set`.
+  - Queda en la auditoría como `admin.reset`.
+- **La contraseña sin terminal** solo se lee de `ATENEO_ADMIN_PASSWORD_FILE`, nunca de una variable ni de la línea de comandos. Del archivo solo se quita un salto de línea final (`\n` o `\r\n`).
+- **`ateneo status`:** agrega los super admins activos, cuántas cuentas que deben tener verificación en dos pasos la tienen (por ejemplo, "1 de 2"), cuántas están en días de gracia y cuántas ya los pasaron. Si no hay ningún super admin, avisa con "Ejecuta `ateneo admin create`".
+
+### Contraseñas
+
+- **Largo:** de 15 a 256 caracteres, contados como caracteres Unicode y no como bytes. El tope evita que una contraseña enorme se use para cargar el servidor; ASVS pide permitir al menos 64.
+- **Sin cambios:** la contraseña se verifica tal como llega, sin recortar, sin cambiar mayúsculas y sin normalizar. No hay reglas de composición ni caducidad.
+- **Argon2id** con m = 47104 KiB (46 MiB), t = 1 y p = 1, como pide el Apéndice C de ASVS 5.0. El hash guarda sus parámetros (formato PHC); si los parámetros cambian, la contraseña se vuelve a calcular la próxima vez que la persona entra. Se calculan como mucho 4 hashes a la vez, para no agotar la memoria.
+- **Lista prohibida:** las 10 908 contraseñas de 15 caracteres o más del top 1 000 000 de xato-net, de SecLists (`Passwords/Common-Credentials/xato-net-10-million-passwords-1000000.txt`, licencia MIT). Salen de filtraciones reales, así que cubren a la vez "las más comunes" y "las filtradas". Se comparan sin distinguir mayúsculas. Quedan en `crates/ateneo-core/data/common-passwords.txt`, de unos 200 KB, con su encabezado SPDX. El aviso de copyright de SecLists ("Copyright (c) 2018 Daniel Miessler") se suma a `LICENSES/MIT.txt`, y `ateneo-core` pasa a `license = "AGPL-3.0-or-later AND MIT"`, como `crates/ateneo` con el tema de cliclack.
+- **Palabras del contexto:** "ateneo", "repositorio", "institucional", el dominio y cada una de sus partes, el nombre y las siglas de la institución (cuando existan, en el paso 7), y el nombre y la parte del correo antes de la @ de la persona. Se rechaza la contraseña que contiene alguna de ellas, sin distinguir mayúsculas. Las siglas de la institución cuentan siempre, aunque tengan 3 letras (por ejemplo, UCE o EPN); las demás palabras de menos de 4 letras no cuentan.
+- **Mensajes:** al rechazar una contraseña se explica por qué ("es muy común", "contiene tu nombre" o "contiene el nombre de Ateneo o de tu institución") y se vuelve a preguntar.
+
+### Inicio de sesión e intentos fallidos
+
+- **Una sola forma de entrar en la 0.1:** correo y contraseña, y después TOTP o un código de respaldo. Solo `auth::login` crea sesiones. La consola no inicia sesiones; `admin create` y `admin reset` exigen acceso de administrador al servidor.
+- **Mensaje único:** "Correo o contraseña incorrectos", tanto si el correo no existe como si la contraseña es mala. Con un correo inexistente también se calcula un Argon2id, para que el tiempo de respuesta no lo delate.
+- **Límites:**
+  - Por cuenta y por IP: desde el 5.º fallo en 15 minutos hay que esperar, y la espera se duplica (1, 2, 4, 8 y como mucho 15 minutos).
+  - Por IP, sumando todas las cuentas: 30 fallos en 15 minutos dan 15 minutos de espera.
+  - Los códigos TOTP y de respaldo cuentan en el mismo contador.
+  - Entrar bien borra el contador de esa cuenta y esa IP. `admin reset` y un super admin (paso 7) también pueden borrarlo.
+- **Sin bloqueos maliciosos:** una cuenta nunca queda bloqueada para siempre. Las esperas son por cuenta y por IP, así que quien falla a propósito desde otra red no deja afuera a la persona.
+- **Registro:** cada intento queda en `login_attempts`, que se usa para los límites y se borra a los 90 días, y en `audit_log`.
+
+### Verificación en dos pasos
+
+- **TOTP propio** según RFC 6238, con `hmac` y `sha1` de RustCrypto: intervalos de 30 segundos y 6 dígitos. Se acepta un intervalo antes y uno después, para tolerar relojes desfasados.
+- **Un solo uso:** se guarda el último intervalo usado (`last_used_step`), y se rechaza un código del mismo intervalo o de uno anterior.
+- **HMAC-SHA-1, por compatibilidad:** el Apéndice C de ASVS 5.0 marca HMAC-SHA-1 como "legado" (L): no se recomienda en diseños nuevos, pero se acepta por compatibilidad. Varias apps de autenticación muy usadas ignoran el algoritmo del enlace `otpauth://` y calculan siempre con SHA-1, así que con SHA-256 la verificación no funcionaría para muchas personas. El riesgo es bajo: HMAC-SHA-1 no depende de que SHA-1 resista colisiones, y cada código vive 30 segundos. Queda en el inventario criptográfico como excepción justificada.
+- **Semilla:** 160 bits del generador aleatorio del sistema operativo. Se muestra en Base32 como clave manual, y en el enlace `otpauth://` para el QR del paso 7. La codificación Base32 es propia, de unas 20 líneas, y se compara con los vectores de RFC 4648.
+- **Activación:** la semilla queda pendiente hasta que la persona escribe un código correcto (`confirmed_at`). Recién entonces se activa y se muestran los 10 códigos de respaldo, una sola vez.
+- **Códigos de respaldo:** 10 códigos de 8 dígitos con el formato `0000-0000` (unos 26,6 bits cada uno). Se guardan con Argon2id y una sal de 128 bits, sirven una sola vez, y generar otros anula los anteriores.
+- **Comparación en tiempo constante:** los códigos se comparan con `ConstantTimeEq` de `subtle`, del equipo dalek-cryptography. No se usa una comparación propia, porque las optimizaciones del compilador pueden hacer que deje de tardar siempre lo mismo.
+
+### Verificación en dos pasos obligatoria
+
+- **Quién debe tenerla:** el super admin y toda cuenta con alguno de estos permisos: `users.manage`, `roles.manage`, `security.manage`, `settings.manage` o `backups.manage`. Para las demás cuentas es opcional y recomendada.
+- **Días de gracia: 7.** Empiezan a contar cuando la cuenta pasa a necesitarla: al crearse un super admin, al recibir un rol con alguno de esos permisos, cuando un rol que ya tiene recibe uno de ellos, o después de `admin reset`. La fecha queda en `users.mfa_required_since`, que se vuelve a calcular cuando cambian sus roles o los permisos de sus roles.
+  - Durante la gracia, la persona entra normalmente y ve el aviso "Activa la verificación en dos pasos. Te quedan N días".
+  - Cuando se terminan, la sesión solo permite activarla y salir. Todo lo demás responde "Primero activa la verificación en dos pasos".
+  - Si la cuenta deja de necesitarla, la fecha se borra, y la verificación sigue activa si la persona la había activado.
+- **Por qué 7 días:** alcanza para que alguien que recibe un rol nuevo instale una app de autenticación sin quedar afuera. Es corto para que una cuenta con permisos de administración no pase mucho tiempo sin segundo factor. `status` y la página de estado muestran quién está en gracia y quién ya la pasó.
+- **Cómo cumple 6.3.3:** el control pide autenticación multifactor para entrar, y permite relajarlo "con una justificación documentada y un conjunto completo de controles que compensen". Ateneo lo cumple así:
+  - las cuentas que pueden cambiar usuarios, roles, seguridad, configuración o respaldos no pueden trabajar sin segundo factor pasados los 7 días;
+  - las demás cuentas (depositantes, revisores, editores de metadatos) no pueden tocar nada de eso. Para ellas la excepción se compensa con 15 caracteres como mínimo, la lista prohibida y las palabras del contexto, los límites de intentos, sesiones que caducan, la auditoría de cada inicio de sesión y el aviso en el estado del sistema;
+  - los 7 días de gracia son la otra excepción, con el mismo motivo y los mismos controles.
+
+  En `docs/asvs-0.1.md` (S5), 6.3.3 queda como "cumple con excepción documentada", con este texto.
+
+### Clave de cifrado
+
+- **Para qué:** las semillas TOTP se guardan cifradas con AES-256-GCM. Así, un volcado de la base, o un respaldo de `backup now`, que va sin cifrar, no permite saltarse la verificación en dos pasos.
+- **Dónde:** `init` crea una clave aleatoria de 256 bits y la guarda en `ateneo.toml`, en `[encryption]`, con `key_id` y `key` (en Base64). El archivo ya tiene los permisos de A6. Si una instalación anterior no tiene clave, la crea el primer comando que la necesita. `config set` no la cambia.
+- **Cómo:** cada semilla se cifra con un nonce aleatorio de 96 bits. El id de la cuenta va como dato asociado, para que una semilla copiada a otra cuenta no sirva. Cada fila guarda el `key_id` con que se cifró, para poder cambiar de clave más adelante; el comando para rotarla queda pendiente para S5.
+- **Si se pierde `ateneo.toml`, se pierden todas las verificaciones en dos pasos.** La base sigue bien, pero ninguna semilla se puede leer. En ese caso, `status` avisa que hay semillas guardadas con una clave que ya no está. Los super admins se recuperan con `admin reset` y las demás cuentas las restablece un super admin desde el panel; cada persona vuelve a activar su verificación.
+- **Respaldos:** `ateneo.toml` debe estar en los respaldos, pero guardado aparte del respaldo de la base. Si los dos van juntos, quien obtenga el respaldo tiene a la vez las semillas y la clave. `backup now` (paso 11) nunca incluye `ateneo.toml`. Esto va también al manual de instalación.
+
+### Sesiones
+
+- **Token:** 256 bits del generador del sistema operativo. En la base solo se guarda su SHA-256 (`token_hash`), nunca el token. La sesión se comprueba siempre en el servidor, buscándola en `sessions`.
+- **Tiempos:** se cierra tras 1 hora sin uso y a las 12 horas aunque se use. NIST SP 800-63B-4 pide, para AAL2, 1 hora de inactividad como mucho y 24 horas como máximo; las 12 horas son un margen más estricto para un panel de administración.
+- **Sesiones a la vez:** 5 por cuenta. Al abrir la sexta se cierra la más antigua, y queda anotado.
+- **Token nuevo** al entrar y al volver a autenticarse; el anterior se cierra.
+- **Volver a autenticarse:** para cambiar el correo, la contraseña o la verificación en dos pasos, o para ver y cerrar las propias sesiones, hace falta haber escrito la contraseña hace 5 minutos o menos (`authenticated_at`).
+- **Cierres:**
+  - salir cierra la sesión;
+  - desactivar una cuenta cierra todas sus sesiones en la misma transacción;
+  - al cambiar la contraseña o la verificación en dos pasos se ofrece cerrar las demás;
+  - `admin reset` las cierra todas;
+  - quien tiene `security.manage` puede cerrar las sesiones de una persona o de todas (paso 7).
+
+### Roles y permisos
+
+- **Catálogo en el código:** cada paso agrega sus permisos. El paso 3 trae:
+
+  | Permiso | Nombre en el panel |
+  |---|---|
+  | `system.status.view` | Ver estado del sistema |
+  | `users.manage` | Administrar usuarios |
+  | `roles.manage` | Administrar roles |
+  | `security.manage` | Administrar la seguridad |
+  | `settings.manage` | Cambiar la configuración del sistema |
+  | `backups.manage` | Administrar los respaldos |
+  | `audit.view` | Ver el registro de auditoría |
+  | `items.deposit` | Depositar obras |
+  | `items.edit_metadata` | Editar metadatos |
+  | `items.review` | Revisar obras |
+  | `items.publish` | Publicar obras |
+  | `stats.view` | Ver estadísticas |
+  | `appearance.manage` | Cambiar la apariencia |
+  | `modules.manage` | Activar y configurar módulos |
+
+- **Roles predefinidos**, sembrados por la migración, que no se pueden borrar:
+  - **super admin:** todos los permisos, siempre, aunque el catálogo crezca;
+  - **administrador:** todos menos `roles.manage`, `security.manage` y `backups.manage`;
+  - **depositante:** `items.deposit`;
+  - **revisor:** `items.review` e `items.publish`;
+  - **editor de metadatos:** `items.edit_metadata`.
+
+  Los roles personalizados se arman permiso por permiso.
+- **Reglas:**
+  - cada operación del núcleo recibe a quien la hace y comprueba el permiso en el servidor; el panel solo esconde menús;
+  - nadie da un permiso que no tiene;
+  - solo un super admin da el rol de super admin o modifica a otro super admin;
+  - nunca se puede quitar el rol ni desactivar al último super admin activo;
+  - si la comprobación falla (por ejemplo, porque la base no responde), se niega;
+  - cada negación queda en la auditoría como `authz.denied`.
+- **Por campo:** el hash de la contraseña y la semilla TOTP nunca salen del núcleo. Datos, correo, roles y estado de una cuenta se cambian con funciones separadas, cada una con su permiso.
+
+### Tablas
+
+| Migración | Tablas |
+|---|---|
+| `0002_accounts.sql` | `users` (id UUID con `gen_random_uuid()`, `kind` staff o reader, `display_name`, `status` active o disabled, `password_hash`, `password_changed_at`, `mfa_required_since`, fechas). `user_emails` (correo único sin distinguir mayúsculas, con índice sobre `lower(email)`; `is_primary`, `verified_at`). `user_identities` (`provider` y `subject` con clave única, sin uso hasta la 0.2) |
+| `0003_two_factor.sql` | `user_totp` (`user_id`, semilla cifrada, nonce, `key_id`, `confirmed_at`, `last_used_step`). `user_recovery_codes` (`code_hash`, `used_at`) |
+| `0004_roles.sql` | `roles` (`key` única, `name`, `is_builtin`). `role_permissions` (`role_id`, `permission`). `role_assignments` (`user_id`, `role_id`, `assigned_by`, `assigned_at`). Siembra los cinco roles predefinidos |
+| `0005_sessions.sql` | `sessions` (`token_hash` único, `user_id`, `created_at`, `authenticated_at`, `last_seen_at`, `expires_at`, `mfa`, `ip`, `user_agent` recortado a 256 caracteres, `revoked_at`, `revoke_reason`). `login_attempts` (`occurred_at`, `email_hash`, `user_id`, `ip`, `success`, `factor`, `reason`, con índices por correo y por IP). Disparador en `audit_log` que rechaza UPDATE y DELETE |
+
+### Inventario criptográfico
+
+| Uso | Algoritmo | Clave o sal | Dónde vive |
+|---|---|---|---|
+| Contraseñas | Argon2id, m = 46 MiB, t = 1, p = 1 | Sal aleatoria de 128 bits por hash | `users.password_hash` (PHC) |
+| Códigos de respaldo | Argon2id, mismos parámetros | Sal de 128 bits por código | `user_recovery_codes.code_hash` |
+| Semillas TOTP | AES-256-GCM, nonce de 96 bits, id de la cuenta como dato asociado | Clave de 256 bits | Clave en `ateneo.toml`; texto cifrado en `user_totp` |
+| Códigos TOTP | HMAC-SHA-1 (RFC 6238); "legado", justificado arriba | Semilla de 160 bits | Se calcula al verificar |
+| Tokens de sesión | SHA-256 del token de 256 bits | — | `sessions.token_hash` |
+| Correos que no existen en el registro | SHA-256 del correo en minúsculas | — | `login_attempts.email_hash` |
+| Aleatoriedad | Generador del sistema operativo (CSPRNG) | — | — |
+
+No se usa MD5 para nada, y no se derivan claves de contraseñas.
+
+### Registro
+
+- **Dónde queda:** solo en la base (`audit_log` y `login_attempts`), con fechas en UTC (`timestamptz`). Nada se envía afuera.
+  - `audit_log` se conserva mientras exista la instalación.
+  - `login_attempts` se borra a los 90 días.
+  - Los lee quien tiene `audit.view` (paso 7).
+- **Eventos:**
+  - `auth.login.success` y `auth.login.failure`, con el motivo y el factor;
+  - `auth.throttled` y `auth.logout`;
+  - `auth.session.closed_oldest`;
+  - `auth.2fa.enable`, `auth.2fa.disable` y `auth.recovery_code.used`;
+  - `auth.password.change`;
+  - `admin.create` y `admin.reset`;
+  - `user.create`, `user.disable` y `role.assign`;
+  - `authz.denied`.
+- **Nunca se guardan** contraseñas, códigos, semillas ni tokens. Un correo que no existe se guarda como SHA-256. Los nombres con caracteres de control se rechazan al crearlos, y la consola escapa lo que muestra.
+- **Sin cambios:** un disparador rechaza UPDATE y DELETE en `audit_log`. Límite: el dueño de la base puede quitar el disparador; eso se anota en `docs/asvs-0.1.md`.
+- **Pendiente para S5 (16.4.3):** enviar los registros a un sistema aparte. En la 0.1 quedan en la base y en la salida estándar, que Docker o journald pueden reenviar si quien administra el servidor lo configura.
+
+### Controles ASVS 5.0.0
+
+Los textos salen de github.com/OWASP/ASVS, etiqueta `v5.0.0`, carpeta `5.0/en`. Aquí van todos los controles de nivel 1 y 2 de V6, V7, V8, V11 y V16.
+
+Estados:
+- **Cumple:** queda hecho en este paso.
+- **Cumple (P7):** el núcleo lo deja listo en este paso y la pantalla llega en el paso 7, donde se vuelve a marcar.
+- **Excepción:** cumple con una excepción documentada.
+- **No aplica**, o **Pendiente S5**.
+
+| N.º | Nv | Estado | Cómo |
+|---|---|---|---|
+| 6.1.1 | 1 | Cumple | "Inicio de sesión e intentos fallidos" |
+| 6.1.2 | 2 | Cumple | Palabras del contexto en "Contraseñas" |
+| 6.1.3 | 2 | Cumple | Una sola forma de entrar en la 0.1, documentada |
+| 6.2.1 | 1 | Cumple | 15 caracteres como mínimo |
+| 6.2.2 | 1 | Cumple (P7) | `auth::change_password` |
+| 6.2.3 | 1 | Cumple (P7) | `change_password` pide la actual y la nueva |
+| 6.2.4 | 1 | Cumple | Lista de 10 908 contraseñas de 15 o más caracteres |
+| 6.2.5 | 1 | Cumple | Sin reglas de composición |
+| 6.2.6 | 1 | Cumple (P7) | Campo `type=password`; en la consola, nunca se muestra |
+| 6.2.7 | 1 | Cumple (P7) | La consola acepta texto pegado; el formulario, en el paso 7 |
+| 6.2.8 | 1 | Cumple | Sin recortar ni normalizar |
+| 6.2.9 | 2 | Cumple | Hasta 256 caracteres |
+| 6.2.10 | 2 | Cumple | Sin caducidad |
+| 6.2.11 | 2 | Cumple | Revisión de palabras del contexto |
+| 6.2.12 | 2 | Cumple | La lista sale de filtraciones reales |
+| 6.3.1 | 1 | Cumple | Límites por cuenta y por IP |
+| 6.3.2 | 1 | Cumple | Sin cuentas por defecto |
+| 6.3.3 | 2 | Excepción | "Verificación en dos pasos obligatoria" |
+| 6.3.4 | 2 | Cumple | Solo `auth::login` crea sesiones; una prueba lo revisa |
+| 6.4.1 | 1 | No aplica | No se generan contraseñas iniciales; las invitaciones del paso 7 se revisan ahí |
+| 6.4.2 | 1 | Cumple | Sin pistas ni preguntas secretas |
+| 6.4.3 | 2 | Excepción | No hay recuperación por correo. `admin reset` quita la verificación en dos pasos a propósito, porque exige acceso de administrador al servidor, que prueba más que el segundo factor |
+| 6.4.4 | 2 | Cumple | Recuperación con códigos de respaldo, o un super admin o la consola, que exigen más que la activación |
+| 6.5.1 | 2 | Cumple | `last_used_step` y códigos de respaldo marcados como usados |
+| 6.5.2 | 2 | Cumple | Códigos de respaldo con Argon2id y sal de 128 bits |
+| 6.5.3 | 2 | Cumple | Generador del sistema operativo |
+| 6.5.4 | 2 | Cumple | 8 dígitos, unos 26,6 bits |
+| 6.5.5 | 2 | Cumple | Intervalos de 30 segundos |
+| 6.6.1–6.6.3 | 2 | No aplica | Sin SMS, correo ni códigos fuera de banda |
+| 6.8.1 | 2 | No aplica | Sin proveedores externos en la 0.1; `user_identities` nace con clave única `(provider, subject)` |
+| 6.8.2–6.8.4 | 2 | No aplica | Sin proveedores externos en la 0.1 |
+| 7.1.1 | 2 | Cumple | 1 hora y 12 horas, comparadas con NIST SP 800-63B-4 |
+| 7.1.2 | 2 | Cumple | 5 sesiones; se cierra la más antigua |
+| 7.1.3 | 2 | No aplica | Sin sesiones federadas en la 0.1 |
+| 7.2.1 | 1 | Cumple | Comprobación en `sessions` |
+| 7.2.2 | 1 | Cumple | Tokens de referencia nuevos en cada sesión |
+| 7.2.3 | 1 | Cumple | 256 bits |
+| 7.2.4 | 1 | Cumple | Token nuevo al entrar y al volver a autenticarse |
+| 7.3.1 | 2 | Cumple | 1 hora sin uso |
+| 7.3.2 | 2 | Cumple | 12 horas como máximo |
+| 7.4.1 | 1 | Cumple | `revoked_at` |
+| 7.4.2 | 1 | Cumple | Desactivar cierra todas las sesiones |
+| 7.4.3 | 2 | Cumple (P7) | Opción de cerrar las demás sesiones |
+| 7.4.4 | 2 | Cumple (P7) | Botón de salir en cada página |
+| 7.4.5 | 2 | Cumple (P7) | Cerrar las sesiones de una persona o de todas |
+| 7.5.1 | 2 | Cumple (P7) | Contraseña escrita hace 5 minutos o menos |
+| 7.5.2 | 2 | Cumple (P7) | Ver y cerrar las propias sesiones |
+| 7.6.1 | 2 | No aplica | Sin proveedores externos en la 0.1 |
+| 7.6.2 | 2 | Cumple | Solo una acción de la persona crea una sesión |
+| 8.1.1 | 1 | Cumple | Catálogo y reglas en "Roles y permisos" |
+| 8.1.2 | 2 | Cumple | Reglas por campo en "Roles y permisos" |
+| 8.2.1 | 1 | Cumple | Cada operación comprueba su permiso |
+| 8.2.2 | 1 | Cumple | Reglas sobre a quién se modifica; para las obras, paso 6 |
+| 8.2.3 | 2 | Cumple | Funciones separadas por grupo de campos |
+| 8.3.1 | 1 | Cumple | Todo se comprueba en el núcleo |
+| 8.4.1 | 2 | No aplica | Una instalación es una institución |
+| 11.1.1 | 2 | Cumple | "Clave de cifrado" |
+| 11.1.2 | 2 | Cumple | "Inventario criptográfico" |
+| 11.2.1 | 2 | Cumple | RustCrypto (argon2, aes-gcm, hmac, sha1, sha2) y subtle para comparar en tiempo constante. TOTP y Base32 son código propio, pero solo arman algoritmos estándar y se prueban con los vectores de los RFC |
+| 11.2.2 | 2 | Excepción | Parámetros en formato PHC y `key_id` en cada semilla; el comando para rotar la clave queda pendiente para S5 |
+| 11.2.3 | 2 | Cumple | AES-256, SHA-256, tokens de 256 bits y semillas de 160 bits |
+| 11.3.1 | 1 | Cumple | Solo GCM |
+| 11.3.2 | 1 | Cumple | AES-256-GCM |
+| 11.3.3 | 2 | Cumple | GCM, con el id de la cuenta como dato asociado |
+| 11.4.1 | 2 | Excepción | SHA-256; HMAC-SHA-1 solo en TOTP, como "legado" justificado |
+| 11.4.2 | 2 | Cumple | Argon2id con los parámetros del Apéndice C |
+| 11.4.3 | 2 | Cumple | SHA-256 para los tokens |
+| 11.4.4 | 2 | No aplica | No se derivan claves de contraseñas |
+| 11.5.1 | 2 | Cumple | 256 bits del sistema operativo; los UUID son solo identificadores |
+| 11.6.1 | 2 | No aplica | Sin criptografía de clave pública en este paso |
+| 16.1.1 | 2 | Cumple | "Registro" |
+| 16.2.1 | 2 | Cumple | Fecha, IP, actor, acción, objetivo y detalles |
+| 16.2.2 | 2 | Cumple | `timestamptz` en UTC |
+| 16.2.3 | 2 | Cumple | Solo la base |
+| 16.2.4 | 2 | Cumple | Columnas fijas y detalles en JSON |
+| 16.2.5 | 2 | Cumple | Sin secretos; correos inexistentes como SHA-256 |
+| 16.3.1 | 2 | Cumple | Cada intento, con el motivo y el factor |
+| 16.3.2 | 2 | Cumple | `authz.denied` |
+| 16.3.3 | 2 | Cumple | `auth.throttled` |
+| 16.3.4 | 2 | Cumple | Errores de la base al entrar: se anotan y se niega |
+| 16.4.1 | 2 | Cumple | Consultas con parámetros, nombres sin caracteres de control y salida escapada |
+| 16.4.2 | 2 | Excepción | Disparador "solo agregar"; el dueño de la base puede quitarlo |
+| 16.4.3 | 2 | Pendiente S5 | Envío a un sistema aparte |
+| 16.5.1 | 2 | Cumple | Mensaje único y tiempo parejo |
+| 16.5.2 | 2 | Cumple | Sin base no entra nadie |
+| 16.5.3 | 2 | Cumple | Si un permiso no se puede comprobar, se niega |
+
+### Dependencias
+
+Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
+- **Nuevas:** argon2, aes-gcm, hmac, sha1, sha2, rand y subtle.
+- **Funciones nuevas de sqlx:** `uuid` y `time`.
+- **Descartada:** totp-rs se usa solo como referencia, porque el TOTP es propio.
+
+### Pruebas
+
+- **Contraseñas:**
+  - 14 caracteres se rechazan; 15, 64 y 256 se aceptan; 257 se rechazan;
+  - "ñ" y los emojis cuentan como un carácter;
+  - no se normaliza nada;
+  - una contraseña de la lista se rechaza aunque cambien las mayúsculas, y también una que tenga "ateneo", el dominio, el nombre o la parte del correo;
+  - se acepta cualquier composición.
+- **Argon2id:** el hash empieza con `$argon2id$v=19$m=47104,t=1,p=1`; se vuelve a calcular si cambian los parámetros; un correo inexistente da el mismo error que una contraseña mala.
+- **TOTP:**
+  - los vectores de RFC 6238 en SHA-1 (y en SHA-256, para probar la función);
+  - un código no sirve dos veces;
+  - funciona el margen de un intervalo y falla con dos;
+  - Base32 da los vectores de RFC 4648;
+  - la semilla tiene 160 bits y el enlace `otpauth://` tiene el formato esperado.
+- **Cifrado:** ida y vuelta, un byte cambiado da error, una semilla movida a otra cuenta da error, y una clave perdida da el aviso en `status`.
+- **Códigos de respaldo:** 10 con el formato `0000-0000`, guardados con Argon2id, de un solo uso, y generar otros anula los anteriores.
+- **Verificación obligatoria:**
+  - un rol con `users.manage` pone `mfa_required_since`;
+  - durante la gracia se entra con aviso;
+  - después de 7 días la sesión solo permite activarla o salir;
+  - perder el permiso borra la fecha;
+  - `admin reset` la vuelve a empezar.
+- **Sesiones (con reloj simulado):**
+  - en la base solo hay hashes;
+  - caduca a la hora sin uso y a las 12 horas;
+  - salir funciona y desactivar cierra todo;
+  - la sexta sesión cierra la más antigua;
+  - volver a autenticarse cambia el token;
+  - la opción de cerrar las demás funciona.
+- **Intentos fallidos:** desde el 5.º fallo aparece la espera, se duplica hasta 15 minutos, otra IP no se ve afectada, y entrar bien o `admin reset` borra el contador.
+- **Roles:**
+  - el super admin puede todo;
+  - un rol personalizado solo hace lo suyo;
+  - nadie da permisos que no tiene;
+  - solo un super admin da ese rol;
+  - el último super admin no se puede quitar;
+  - con la base caída, se niega.
+- **Auditoría:** cada operación deja su fila; ningún secreto aparece en `details`; UPDATE y DELETE en `audit_log` fallan.
+- **Consola automática** (`tests/cli.rs`):
+  - `init` con las tres variables crea la cuenta y deja `fresh`;
+  - `init` sin ninguna instala sin cuenta;
+  - `init` con solo alguna da error con la lista;
+  - `admin create` funciona con las variables y falla si una contraseña es corta o prohibida, o si el correo está repetido;
+  - `admin reset` sin `--yes` falla, y con `--yes` quita la verificación y cierra las sesiones;
+  - una cuenta que no es super admin se rechaza.
+- **Consola con terminal falsa** (`tests/consola.rs`):
+  - `init` y `admin create` en modo completo muestran las preguntas y nunca la contraseña;
+  - en modo sencillo la confirmación va con números;
+  - en ASCII solo hay ASCII;
+  - Ctrl+C en la contraseña da el mensaje y el código 130.
+
+### Commits
+
+1. `docs(architecture): plan step 3 authentication`, con esta sección.
+2. `feat(auth): add the accounts, two-factor, roles and sessions schema`
+3. `feat(auth): add the password policy and Argon2id hashing`, con la lista de SecLists y su aviso MIT.
+4. `feat(auth): add sessions, login and failed attempt limits`
+5. `feat(auth): add TOTP two-step verification and recovery codes`, con la clave de cifrado.
+6. `feat(auth): add roles, permissions and delegation`, con la verificación obligatoria.
+7. `feat(cli): add admin create and the super admin questions in init`
+8. `feat(cli): add admin reset`
+9. `feat(status): show super admins and two-step verification`
+10. `docs(architecture): mark step 3 as done`, después del CI en verde.
 
 ## Riesgos por plataforma
 
