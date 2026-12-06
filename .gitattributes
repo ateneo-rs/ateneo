@@ -1,5 +1,7 @@
 # Use LF line endings for all text files, on every platform
 * text=auto eol=lf
+*.sh text eol=lf
+crates/ateneo-core/data/common-passwords.txt text eol=lf
 
 # Windows scripts keep CRLF
 *.ps1 text eol=crlf
