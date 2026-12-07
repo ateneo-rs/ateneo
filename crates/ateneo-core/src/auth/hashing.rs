@@ -21,6 +21,7 @@ const DUMMY_SALT: &[u8] = b"ateneo-dummy-salt";
 static PERMITS: Semaphore = Semaphore::const_new(MAX_CONCURRENT_HASHES);
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 static PEAK: AtomicUsize = AtomicUsize::new(0);
+static STARTED: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verification {
@@ -44,6 +45,7 @@ struct Running;
 
 impl Running {
     fn start() -> Self {
+        STARTED.fetch_add(1, Ordering::SeqCst);
         let now = ACTIVE.fetch_add(1, Ordering::SeqCst) + 1;
         PEAK.fetch_max(now, Ordering::SeqCst);
         Self
@@ -62,6 +64,10 @@ pub fn active_hashes() -> usize {
 
 pub fn peak_concurrent_hashes() -> usize {
     PEAK.load(Ordering::SeqCst)
+}
+
+pub fn started_hashes() -> usize {
+    STARTED.load(Ordering::SeqCst)
 }
 
 pub async fn hash(password: &str) -> Result<String, HashError> {

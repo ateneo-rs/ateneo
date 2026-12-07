@@ -311,7 +311,9 @@ Versiones vigentes al 27 de noviembre de 2026.
 | hmac / sha1 | 0.13 / 0.11 | MIT OR Apache-2.0 | TOTP propio (RFC 6238) |
 | aes-gcm | 0.11 | Apache-2.0 OR MIT | Cifrado de las semillas TOTP |
 | subtle | 2.6 | BSD-3-Clause | Comparación de códigos en tiempo constante |
-| rand | 0.10 | MIT OR Apache-2.0 | ARK, semillas, códigos de respaldo y tokens |
+| rand | 0.10 | MIT OR Apache-2.0 | ARK, semillas y códigos de respaldo |
+| getrandom | 0.4 | MIT OR Apache-2.0 | Tokens de sesión, directo del sistema operativo |
+| base64ct | 1.8 | MIT OR Apache-2.0 | Tokens de sesión en Base64 URL, en tiempo constante |
 | pdf-extract | 0.12 | MIT | Texto de cada página |
 | lopdf | 0.47 | MIT | Lectura de PDF |
 | quick-xml | 0.42 | MIT | OAI-PMH |
@@ -413,9 +415,11 @@ Solo se permiten licencias compatibles con AGPL-3.0-or-later. Quedan fuera GPL-2
 | 2026-12-05 | argon2 | Contraseñas y códigos de respaldo (paso 3) | 0.6.0 (2026-08-27), con 7 versiones en los últimos 12 meses | RustCrypto/password-hashes, de la organización RustCrypto | Ninguno en rustsec.org | PBKDF2 o scrypt, peor valorados en el Apéndice C de ASVS | Cumple: activa, de una organización reconocida y con licencia `MIT OR Apache-2.0`. Trae password-hash 0.6.1, phc 0.6.1, blake2 0.11.0 y base64ct 1.8.3, también de RustCrypto, sin avisos en rustsec.org; ctutils, cmov y getrandom ya estaban en `Cargo.lock` |
 | 2026-12-05 | hmac y sha1 | TOTP propio según RFC 6238 (paso 3) | 0.13.0 (2026-03-29) y 0.11.0 (2026-03-27) | RustCrypto/MACs y RustCrypto/hashes | Ninguno en rustsec.org | totp-rs (ver su fila) | Cumple: activas, de RustCrypto y con licencia `MIT OR Apache-2.0`. Ya estaban en `Cargo.lock` como dependencias indirectas; pasan a directas |
 | 2026-12-05 | aes-gcm | Cifrado de las semillas TOTP (paso 3) | 0.11.1 (2026-08-21) | RustCrypto/AEADs | RUSTSEC-2023-0096 (texto expuesto en `decrypt_in_place_detached`), corregido desde 0.10.3 | ChaCha20-Poly1305, que no figura entre los cifrados aprobados del Apéndice C | Cumple: activa, de RustCrypto y con licencia `Apache-2.0 OR MIT` |
-| 2026-12-05 | rand | Semillas, códigos de respaldo y tokens (paso 3) | 0.10.4 (2026-11-15), con 15 versiones en los últimos 12 meses | rust-random/rand | RUSTSEC-2026-0097 (solo con la función `log` y un logger propio que use `rand::rng()`), corregido desde 0.10.1 | getrandom directamente, más el muestreo uniforme propio | Cumple: activa y de una organización reconocida. Ya estaba en `Cargo.lock`. Se usa sin la función `log` |
-| 2026-12-05 | sha2 | Hash de los tokens de sesión y de los correos inexistentes (paso 3) | 0.11.3 (2026-11-30) | RustCrypto/hashes | RUSTSEC-2021-0100, corregido desde 0.9.8 | No hay mejor | Cumple: activa y de RustCrypto. Ya estaba en `Cargo.lock`; pasa a directa |
+| 2026-12-05 | rand | Semillas y códigos de respaldo (paso 3); los tokens usan getrandom desde el 2026-12-07 | 0.10.4 (2026-11-15), con 15 versiones en los últimos 12 meses | rust-random/rand | RUSTSEC-2026-0097 (solo con la función `log` y un logger propio que use `rand::rng()`), corregido desde 0.10.1 | getrandom directamente, más el muestreo uniforme propio | Cumple: activa y de una organización reconocida. Ya estaba en `Cargo.lock`. Se usa sin la función `log` |
+| 2026-12-05 | sha2 | Hash de los tokens de sesión y HMAC-SHA256 de los correos (paso 3) | 0.11.3 (2026-11-30) | RustCrypto/hashes | RUSTSEC-2021-0100, corregido desde 0.9.8 | No hay mejor | Cumple: activa y de RustCrypto. Ya estaba en `Cargo.lock`; pasa a directa |
 | 2026-12-05 | uuid y time | Funciones `uuid` y `time` de sqlx para las tablas de cuentas y sesiones (paso 3) | 1.29.3 (2026-11-16) y 0.3.55 (2026-08-01) | uuid-rs/uuid y time-rs/time | uuid: ninguno; time: RUSTSEC-2026-0009 (formato RFC 2822), corregido desde 0.3.47 | chrono, para las fechas | Cumple: activas, muy usadas y con licencias `Apache-2.0 OR MIT` y `MIT OR Apache-2.0` |
+| 2026-12-07 | getrandom y base64ct | Tokens de sesión (paso 3, commit 4): 32 bytes del sistema operativo, en Base64 URL | 0.4.3 y 1.8.3 | rust-random/getrandom y RustCrypto/formats | Ninguno en rustsec.org | rand, que usa un generador propio sembrado por el sistema; hexadecimal propio | Cumple: activas, de organizaciones reconocidas y con licencia `MIT OR Apache-2.0`. Ya estaban en `Cargo.lock` (getrandom por argon2 y password-hash; base64ct por argon2); pasan a directas sin agregar nada nuevo |
+| 2026-12-07 | time-core, time-macros, deranged, num-conv y powerfmt | Llegan con la función `time` de sqlx (paso 3, commit 4); no se usan directamente | 0.1.9, 0.2.32, 0.5.9, 0.2.2 y 0.2.1 | time-rs/time y los crates del mismo autor de time | Ninguno en rustsec.org; cargo-deny lo revisa en el CI | No hay: time los exige | Cumple: del autor de time, con licencia `MIT OR Apache-2.0` |
 | 2026-12-05 | totp-rs | Se evaluó para TOTP (paso 3) | 6.0.0 (2026-08-06) | constantoine/totp-rs, de una persona; activo (último cambio el 2026-10-30) | RUSTSEC-2022-0018, corregido desde 1.1.0 | TOTP propio con hmac y sha1 | No se usa: el TOTP es propio, de pocas líneas y probado con los vectores de RFC 6238. totp-rs queda solo como referencia |
 | 2026-12-05 | subtle | Comparar los códigos TOTP y de respaldo en tiempo constante (paso 3) | 2.6.1 (2024-06-24) | dalek-cryptography/subtle, del equipo dalek-cryptography; sin cambios desde agosto de 2024 porque es pequeña y madura, no porque esté abandonada | Ninguno en rustsec.org | Una comparación propia, que el compilador puede optimizar hasta que deje de ser de tiempo constante | Cumple: estable, de un equipo reconocido y con licencia `BSD-3-Clause`. Ya estaba en `Cargo.lock` por RustCrypto; pasa a directa sin agregar nada nuevo |
 | 2026-12-05 | Lista de contraseñas de SecLists (datos, no crate) | Contraseñas prohibidas (paso 3): las 10 908 de 15 o más caracteres de `xato-net-10-million-passwords-1000000.txt`, que quedan en 10 898 al quitar las repetidas en minúsculas | Repositorio con cambios el 2026-12-05 | danielmiessler/SecLists | No aplica | Top de NCSC (solo 331 de 15 o más caracteres) o Pwdb (5406) | Cumple: licencia MIT, aviso de copyright en `LICENSES/MIT.txt` y `ateneo-core` con `AGPL-3.0-or-later AND MIT` |
@@ -772,14 +776,19 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 ### Inicio de sesión e intentos fallidos
 
 - **Una sola forma de entrar en la 0.1:** correo y contraseña, y después TOTP o un código de respaldo. Solo `auth::login` crea sesiones. La consola no inicia sesiones; `admin create` y `admin reset` exigen acceso de administrador al servidor.
-- **Mensaje único:** "Correo o contraseña incorrectos", tanto si el correo no existe como si la contraseña es mala o la cuenta no tiene contraseña (`password_hash` vacío, como tendrán los lectores que entran con Google o Microsoft en la 0.2). En los dos últimos casos también se calcula un Argon2id falso, para que el tiempo de respuesta no lo delate.
-- **Límites:**
-  - Por cuenta y por IP: desde el 5.º fallo en 15 minutos hay que esperar, y la espera se duplica (1, 2, 4, 8 y como mucho 15 minutos).
-  - Por IP, sumando todas las cuentas: 30 fallos en 15 minutos dan 15 minutos de espera.
-  - Los códigos TOTP y de respaldo cuentan en el mismo contador.
-  - Entrar bien borra el contador de esa cuenta y esa IP. `admin reset` y un super admin (paso 7) también pueden borrarlo.
-- **Sin bloqueos maliciosos:** una cuenta nunca queda bloqueada para siempre. Las esperas son por cuenta y por IP, así que quien falla a propósito desde otra red no deja afuera a la persona.
-- **Registro:** cada intento queda en `login_attempts`, que se usa para los límites y se borra a los 90 días, y en `audit_log`.
+- **Mensaje único:** "Correo o contraseña incorrectos" si el correo no existe, si la cuenta no tiene contraseña (`password_hash` vacío, como tendrán los lectores que entran con Google o Microsoft en la 0.2), si es una cuenta de lector, si está desactivada o si la contraseña es mala. En todos esos casos se calcula exactamente un Argon2id (uno falso si no hay hash), para que el tiempo de respuesta no lo delate. El motivo real solo queda en `login_attempts`.
+- **Con verificación en dos pasos:** si la contraseña está bien y la cuenta tiene TOTP confirmado, `login` responde que falta el segundo paso y no crea sesión. El segundo paso llega en el commit 5.
+- **Límites:** la cuenta se identifica por el HMAC del correo, exista o no, así que un correo inventado se limita igual que uno real. La IP es la dirección exacta en IPv4 y el bloque `/64` en IPv6, porque una conexión suele tener un `/64` entero. Las esperas cuentan desde el último fallo.
+  - **Racha por cuenta e IP:** desde el 5.º fallo seguido hay que esperar, y la espera se duplica: 1, 2, 4, 8 y después siempre 15 minutos. La racha solo se reinicia al entrar bien desde esa cuenta e IP, o tras 24 horas seguidas sin fallos. Así, un atacante desde una IP tiene 4 intentos libres y después queda en 4 por hora, mientras siga.
+  - **Por cuenta, desde cualquier IP:** 20 fallos en 1 hora dan 15 minutos de espera. Después del primer bloque de 20, quedan como mucho 4 intentos por hora para esa cuenta, sin importar cuántas IPs se usen.
+  - **Por IP, sumando todas las cuentas:** 30 fallos en 15 minutos dan 15 minutos de espera. Entrar bien no borra este contador.
+  - **Lugares conocidos:** un par cuenta + IP (o `/64`) con un inicio de sesión completo en los últimos 30 días no pasa por los dos límites anteriores, solo por su racha. Completo quiere decir que no cuenta haber escrito bien la contraseña si faltaba el segundo paso.
+  - Los intentos rechazados por espera no cuentan como fallos, así que insistir no alarga la espera.
+  - Los códigos TOTP y de respaldo cuentan en el mismo contador (commit 5). `admin reset` y un super admin (paso 7) también pueden borrar el contador.
+  - **Sin carreras:** con un candado de PostgreSQL por correo, se revisan los límites y se anota el intento como `pending`, que ya cuenta como fallo. Después corre Argon2id, sin tener ocupada una conexión, y al final se anota el resultado.
+- **Sin bloqueos maliciosos:** una cuenta nunca queda bloqueada para siempre; la espera más larga es de 15 minutos. Quien falla a propósito desde otra red no deja afuera a la persona en su red de siempre, porque los límites por cuenta y por IP no se aplican a los lugares conocidos. El costo: si la cuenta está bajo ataque, quien entra por primera vez desde una red nueva tiene que esperar. En una universidad, donde todo el campus suele salir por una sola IP, los lugares conocidos evitan que 30 fallos de cualquiera dejen afuera al campus entero.
+- **Registro de intentos para ASVS (16.3.1):** `login_attempts` es el registro de los intentos de autenticación, con su motivo (`unknown_email`, `no_password`, `not_staff`, `disabled`, `bad_password`, `second_factor`, `throttled`). Se usa para los límites y se borra a los 90 días. De cada espera solo se anota el primer intento rechazado; los siguientes responden igual sin escribir en la base, para que nadie la llene a la velocidad de la red.
+- **En `audit_log`, que no se puede borrar,** solo van los inicios de sesión correctos, las salidas, las sesiones cerradas por la sexta y el comienzo de cada espera (ver "Registro"). Los fallos no, para que un atacante no la haga crecer sin límite.
 - **El correo en `login_attempts`** no se guarda en claro ni como SHA-256 simple: los correos se adivinan fácil, y con una copia de la base bastaría calcular el SHA-256 de los correos de la institución para saber quién intentó entrar. Se guarda como HMAC-SHA256 del correo en minúsculas, con una clave secreta de la instalación (ver "Clave de cifrado"). Sigue midiendo 32 bytes, y sirve igual para contar los intentos de una misma cuenta.
 
 ### Verificación en dos pasos
@@ -814,13 +823,22 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 - **Cómo:** cada semilla se cifra con un nonce aleatorio de 96 bits. El id de la cuenta va como dato asociado, para que una semilla copiada a otra cuenta no sirva. Cada fila guarda el `key_id` con que se cifró, para poder cambiar de clave más adelante; el comando para rotarla queda pendiente para S5.
 - **Si se pierde `ateneo.toml`, se pierden todas las verificaciones en dos pasos.** La base sigue bien, pero ninguna semilla se puede leer. En ese caso, `status` avisa que hay semillas guardadas con una clave que ya no está. Los super admins se recuperan con `admin reset` y las demás cuentas las restablece un super admin desde el panel; cada persona vuelve a activar su verificación.
 - **Respaldos:** `ateneo.toml` debe estar en los respaldos, pero guardado aparte del respaldo de la base. Si los dos van juntos, quien obtenga el respaldo tiene a la vez las semillas y la clave. `backup now` (paso 11) nunca incluye `ateneo.toml`. Esto va también al manual de instalación.
-- **Clave para los correos de `login_attempts`:** se deriva de la misma clave, como HMAC-SHA256 de la clave de `[encryption]` con la etiqueta fija `ateneo/login-email/v1`. Así no hay una segunda clave que guardar, y la clave de las semillas nunca se usa directamente para otra cosa. Si la clave cambia o se pierde, los intentos anteriores dejan de coincidir con los nuevos; no es un problema, porque los límites solo miran los últimos 15 minutos.
+- **Clave para los correos de `login_attempts`:** se deriva de la misma clave, como HMAC-SHA256 de la clave de `[encryption]` con la etiqueta fija `ateneo/login-email/v1`. Así no hay una segunda clave que guardar, y la clave de las semillas nunca se usa directamente para otra cosa. Si la clave cambia o se pierde, los intentos anteriores dejan de coincidir con los nuevos: las rachas y los lugares conocidos vuelven a empezar, y nadie queda bloqueado por eso.
+- **En qué commit:** el commit 4 trae el tipo de la clave, la derivación y el HMAC del correo, y `login` recibe la clave derivada. El commit 5 trae `[encryption]` en `ateneo.toml`: que `init` la cree, que la cree el primer comando que la necesite, que `config set` no la cambie y el aviso de clave perdida en `status`. Va junto con AES-256-GCM porque las semillas son su primer uso real; en el paso 3 nadie llama a `login` de verdad, porque no hay servidor hasta el paso 7.
 
 ### Sesiones
 
-- **Token:** 256 bits del generador del sistema operativo. En la base solo se guarda su SHA-256 (`token_hash`), nunca el token. La sesión se comprueba siempre en el servidor, buscándola en `sessions`.
-- **Tiempos:** se cierra tras 1 hora sin uso y a las 12 horas aunque se use. NIST SP 800-63B-4 pide, para AAL2, 1 hora de inactividad como mucho y 24 horas como máximo; las 12 horas son un margen más estricto para un panel de administración.
-- **Sesiones a la vez:** 5 por cuenta. Al abrir la sexta se cierra la más antigua, y queda anotado.
+- **Token:** 256 bits tomados con `getrandom` directamente del generador del sistema operativo (`ProcessPrng` en Windows, `getrandom()` en Linux), y entregados como 43 caracteres en Base64 URL. En la base solo se guarda su SHA-256 (`token_hash`), nunca el token. La sesión se comprueba siempre en el servidor, buscándola en `sessions` solo entre las abiertas, y el hash se compara otra vez con `ConstantTimeEq` de `subtle`.
+- **Tiempos (D5):**
+
+  | Cuentas | Sin uso | Máximo | Por qué | Desde |
+  |---|---|---|---|---|
+  | Con permisos sensibles: super admin y quienes tengan `users.manage`, `roles.manage`, `security.manage`, `settings.manage` o `backups.manage` (las mismas del 2FA obligatorio) | 15 minutos | 12 horas | Nivel AAL3 de NIST SP 800-63B-4: 15 minutos sin uso y 12 horas como máximo | Commit 6, con los roles |
+  | Todas las demás | 30 minutos | 12 horas | Rango de OWASP (Session Management Cheat Sheet) para aplicaciones de menor riesgo, de 15 a 30 minutos. NIST AAL2 permite hasta 1 hora | Commit 4 |
+
+  La sesión se cierra al pasar el tiempo sin uso, o a las 12 horas aunque se use. `last_seen_at` se escribe como mucho una vez por minuto, para no escribir en la base en cada visita; por eso la sesión puede cerrarse hasta un minuto antes del tiempo exacto, nunca después.
+- **Aviso antes de cerrar (paso 7):** 1 minuto antes de cerrar por inactividad, el panel muestra un aviso con la opción de seguir. Mientras la persona escribe en un formulario, la página avisa al servidor que sigue activa, para no perder lo que está escribiendo.
+- **Sesiones a la vez:** 5 por cuenta. Al abrir la sexta se cierra la más antigua, y queda anotado. Las funciones que crean, reemplazan o cierran todas las sesiones reciben una transacción, y crear bloquea la fila de la cuenta, así que dos inicios a la vez no pueden pasar el límite.
 - **Token nuevo** al entrar y al volver a autenticarse; el anterior se cierra.
 - **Volver a autenticarse:** para cambiar el correo, la contraseña o la verificación en dos pasos, o para ver y cerrar las propias sesiones, hace falta haber escrito la contraseña hace 5 minutos o menos (`authenticated_at`).
 - **Cierres:**
@@ -829,7 +847,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - al cambiar la contraseña o la verificación en dos pasos se ofrece cerrar las demás;
   - `admin reset` las cierra todas;
   - quien tiene `security.manage` puede cerrar las sesiones de una persona o de todas (paso 7).
-- **Borrado:** las sesiones cerradas o vencidas se borran a los 90 días, igual que `login_attempts`, porque guardan la IP y el navegador. Hasta el paso 4 las borra el inicio de sesión al crear una sesión nueva; desde el paso 4, una tarea periódica de la cola.
+- **Borrado:** las sesiones cerradas o vencidas se borran a los 90 días, igual que `login_attempts`, porque guardan la IP y el navegador. Los 90 días cuentan desde que la sesión dejó de servir: el primero entre `revoked_at`, `expires_at` y `last_seen_at` más el tiempo sin uso (30 minutos, tomado de la misma constante del código). Hasta el paso 4 las borra el inicio de sesión al crear una sesión nueva; desde el paso 4, una tarea periódica de la cola.
 
 ### Roles y permisos
 
@@ -886,7 +904,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 | Códigos de respaldo | Argon2id, mismos parámetros | Sal de 128 bits por código | `user_recovery_codes.code_hash` |
 | Semillas TOTP | AES-256-GCM, nonce de 96 bits, id de la cuenta como dato asociado | Clave de 256 bits | Clave en `ateneo.toml`; texto cifrado en `user_totp` |
 | Códigos TOTP | HMAC-SHA-1 (RFC 6238); "legado", justificado arriba | Semilla de 160 bits | Se calcula al verificar |
-| Tokens de sesión | SHA-256 del token de 256 bits | — | `sessions.token_hash` |
+| Tokens de sesión | SHA-256 del token de 256 bits (de `getrandom`) | — | `sessions.token_hash` |
 | Correos en `login_attempts` | HMAC-SHA256 del correo en minúsculas | Clave de 256 bits derivada de la de `[encryption]` con HMAC-SHA256 y la etiqueta `ateneo/login-email/v1` | Se calcula al registrar el intento; el resultado queda en `login_attempts.email_hash` |
 | Aleatoriedad | Generador del sistema operativo (CSPRNG) | — | — |
 
@@ -899,9 +917,10 @@ No se usa MD5 para nada, y no se derivan claves de contraseñas.
   - `login_attempts` y las sesiones cerradas o vencidas se borran a los 90 días, porque guardan la IP.
   - Los lee quien tiene `audit.view` (paso 7).
 - **Eventos:**
-  - `auth.login.success` y `auth.login.failure`, con el motivo y el factor;
-  - `auth.throttled` y `auth.logout`;
-  - `auth.session.closed_oldest`;
+  - `auth.login.success`, con el factor, la sesión y si fue para volver a autenticarse;
+  - `auth.logout` y `auth.session.closed_oldest`;
+  - `auth.throttled` una sola vez cuando empieza una espera: el 5.º fallo de una racha, el 20.º de una cuenta en la hora o el 30.º de una IP en los 15 minutos. Las de racha y de cuenta solo se anotan si la cuenta existe, para que inventar correos no llene `audit_log`;
+  - los fallos no van a `audit_log`: quedan en `login_attempts`, que se borra a los 90 días;
   - `auth.2fa.enable`, `auth.2fa.disable` y `auth.recovery_code.used`;
   - `auth.password.change`;
   - `admin.create` y `admin.reset`;
@@ -938,7 +957,7 @@ Estados:
 | 6.2.10 | 2 | Cumple | Sin caducidad |
 | 6.2.11 | 2 | Cumple | Revisión de palabras del contexto |
 | 6.2.12 | 2 | Cumple | La lista sale de filtraciones reales |
-| 6.3.1 | 1 | Cumple | Límites por cuenta y por IP |
+| 6.3.1 | 1 | Cumple | Racha por cuenta e IP, límite por cuenta desde cualquier IP y por IP, con lugares conocidos |
 | 6.3.2 | 1 | Cumple | Sin cuentas por defecto |
 | 6.3.3 | 2 | Excepción | "Verificación en dos pasos obligatoria" |
 | 6.3.4 | 2 | Cumple | Solo `auth::login` crea sesiones; una prueba lo revisa |
@@ -954,14 +973,14 @@ Estados:
 | 6.6.1–6.6.3 | 2 | No aplica | Sin SMS, correo ni códigos fuera de banda |
 | 6.8.1 | 2 | No aplica | Sin proveedores externos en la 0.1; `user_identities` nace con clave única `(provider, subject)` |
 | 6.8.2–6.8.4 | 2 | No aplica | Sin proveedores externos en la 0.1 |
-| 7.1.1 | 2 | Cumple | 1 hora y 12 horas, comparadas con NIST SP 800-63B-4 |
+| 7.1.1 | 2 | Cumple | 30 minutos sin uso (15 con permisos sensibles) y 12 horas, comparados con NIST SP 800-63B-4 (AAL3) y OWASP |
 | 7.1.2 | 2 | Cumple | 5 sesiones; se cierra la más antigua |
 | 7.1.3 | 2 | No aplica | Sin sesiones federadas en la 0.1 |
 | 7.2.1 | 1 | Cumple | Comprobación en `sessions` |
 | 7.2.2 | 1 | Cumple | Tokens de referencia nuevos en cada sesión |
 | 7.2.3 | 1 | Cumple | 256 bits |
 | 7.2.4 | 1 | Cumple | Token nuevo al entrar y al volver a autenticarse |
-| 7.3.1 | 2 | Cumple | 1 hora sin uso |
+| 7.3.1 | 2 | Cumple | 30 minutos sin uso; 15 para las cuentas con permisos sensibles desde el commit 6 |
 | 7.3.2 | 2 | Cumple | 12 horas como máximo |
 | 7.4.1 | 1 | Cumple | `revoked_at` |
 | 7.4.2 | 1 | Cumple | Desactivar cierra todas las sesiones |
@@ -999,7 +1018,7 @@ Estados:
 | 16.2.3 | 2 | Cumple | Solo la base |
 | 16.2.4 | 2 | Cumple | Columnas fijas y detalles en JSON |
 | 16.2.5 | 2 | Cumple | Sin secretos; los correos de `login_attempts` como HMAC-SHA256 con una clave de la instalación, para que una copia de la base no revele quién intentó entrar |
-| 16.3.1 | 2 | Cumple | Cada intento, con el motivo y el factor |
+| 16.3.1 | 2 | Cumple | Cada intento en `login_attempts`, con el motivo y el factor; de cada espera, el primer rechazo. En `audit_log`, los aciertos y el comienzo de cada espera |
 | 16.3.2 | 2 | Cumple | `authz.denied` |
 | 16.3.3 | 2 | Cumple | `auth.throttled` |
 | 16.3.4 | 2 | Cumple | Errores de la base al entrar: se anotan y se niega |
@@ -1013,7 +1032,7 @@ Estados:
 ### Dependencias
 
 Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
-- **Nuevas:** argon2, aes-gcm, hmac, sha1, sha2, rand y subtle.
+- **Nuevas:** argon2, aes-gcm, hmac, sha1, sha2, rand y subtle; desde el commit 4 también getrandom y base64ct, que ya estaban en `Cargo.lock`. subtle se adelanta al commit 4, para comparar el hash del token.
 - **Funciones nuevas de sqlx:** `uuid` y `time`.
 - **Descartada:** totp-rs se usa solo como referencia, porque el TOTP es propio.
 
@@ -1045,13 +1064,25 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - `admin reset` la vuelve a empezar.
 - **Sesiones (con reloj simulado):**
   - en la base solo hay hashes;
-  - caduca a la hora sin uso y a las 12 horas;
+  - sigue a los 29 minutos sin uso y vence a los 31, y vence a las 12 horas aunque se use;
+  - con permisos sensibles, vence a los 16 minutos sin uso (commit 6);
   - salir funciona y desactivar cierra todo;
   - la sexta sesión cierra la más antigua;
   - volver a autenticarse cambia el token;
   - la opción de cerrar las demás funciona;
   - las sesiones cerradas o vencidas hace más de 90 días se borran, y las abiertas y las recientes no.
-- **Intentos fallidos:** desde el 5.º fallo aparece la espera, se duplica hasta 15 minutos, otra IP no se ve afectada, y entrar bien o `admin reset` borra el contador.
+- **Intentos fallidos:**
+  - desde el 5.º fallo aparece la espera y se duplica hasta 15 minutos;
+  - 15 minutos y 23 horas sin fallos no reinician la racha, pero 24 horas sí;
+  - entrar bien reinicia la racha, y `admin reset` borra el contador;
+  - otra IP no se ve afectada, y dos IPv6 del mismo `/64` comparten la racha;
+  - un correo inexistente se limita igual que uno real;
+  - 20 fallos de una cuenta desde IPs distintas dan 15 minutos, y 30 de una IP con distintos correos también;
+  - un lugar conocido entra aunque la cuenta esté bajo ataque; deja de serlo a los 31 días, y una contraseña buena sin el segundo paso no lo vuelve conocido;
+  - insistir no alarga la espera, y 50 rechazos dejan una sola fila en `audit_log` y una en `login_attempts`;
+  - 50 fallos con correos inventados no agregan nada a `audit_log`;
+  - 10 intentos en paralelo no pasan el límite;
+  - cada caso de fallo calcula exactamente un Argon2id.
 - **Roles:**
   - el super admin puede todo;
   - un rol personalizado solo hace lo suyo;
@@ -1078,9 +1109,9 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
 1. `docs(architecture): plan step 3 authentication`, con esta sección.
 2. `feat(auth): add the accounts, two-factor, roles and sessions schema`
 3. `feat(auth): add the password policy and Argon2id hashing`, con la lista de SecLists y su aviso MIT.
-4. `feat(auth): add sessions, login and failed attempt limits`
+4. `feat(auth): add sessions, login and attempt limits`, con el tipo de la clave y su derivación.
 5. `feat(auth): add TOTP two-step verification and recovery codes`, con la clave de cifrado.
-6. `feat(auth): add roles, permissions and delegation`, con la verificación obligatoria.
+6. `feat(auth): add roles, permissions and delegation`, con la verificación obligatoria y los 15 minutos sin uso para las cuentas con permisos sensibles.
 7. `feat(cli): add admin create and the super admin questions in init`
 8. `feat(cli): add admin reset`
 9. `feat(status): show super admins and two-step verification`

@@ -14,8 +14,13 @@ repository.workspace = true
 
 [dependencies]
 argon2.workspace = true
+base64ct.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

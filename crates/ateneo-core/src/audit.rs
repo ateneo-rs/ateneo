@@ -1,16 +1,24 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::net::IpAddr;
+
 use serde_json::Value;
 use sqlx::PgExecutor;
+use sqlx::types::Uuid;
 
 pub const INSTALL_INIT: &str = "install.init";
 pub const CONFIG_SET: &str = "config.set";
+pub const LOGIN_SUCCESS: &str = "auth.login.success";
+pub const LOGOUT: &str = "auth.logout";
+pub const SESSION_CLOSED_OLDEST: &str = "auth.session.closed_oldest";
+pub const THROTTLED: &str = "auth.throttled";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {
     Console,
     System,
+    User(Uuid),
 }
 
 impl Actor {
@@ -18,6 +26,14 @@ impl Actor {
         match self {
             Self::Console => "console",
             Self::System => "system",
+            Self::User(_) => "user",
+        }
+    }
+
+    pub fn id(self) -> Option<Uuid> {
+        match self {
+            Self::User(id) => Some(id),
+            Self::Console | Self::System => None,
         }
     }
 }
@@ -29,17 +45,23 @@ pub struct Entry<'a> {
     pub target_type: Option<&'a str>,
     pub target_id: Option<&'a str>,
     pub details: Value,
+    pub ip: Option<IpAddr>,
 }
 
 impl<'a> Entry<'a> {
-    pub fn console(action: &'a str) -> Self {
+    pub fn new(actor: Actor, action: &'a str) -> Self {
         Self {
-            actor: Actor::Console,
+            actor,
             action,
             target_type: None,
             target_id: None,
             details: Value::Object(Default::default()),
+            ip: None,
         }
+    }
+
+    pub fn console(action: &'a str) -> Self {
+        Self::new(Actor::Console, action)
     }
 
     pub fn target(mut self, kind: &'a str, id: &'a str) -> Self {
@@ -52,18 +74,25 @@ impl<'a> Entry<'a> {
         self.details = details;
         self
     }
+
+    pub fn ip(mut self, ip: Option<IpAddr>) -> Self {
+        self.ip = ip;
+        self
+    }
 }
 
 pub async fn record<'e>(executor: impl PgExecutor<'e>, entry: &Entry<'_>) -> sqlx::Result<i64> {
     sqlx::query_scalar(
-        "INSERT INTO audit_log (actor_kind, action, target_type, target_id, details) \
-         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO audit_log (actor_kind, actor_id, action, target_type, target_id, details, ip) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7::inet) RETURNING id",
     )
     .bind(entry.actor.as_str())
+    .bind(entry.actor.id())
     .bind(entry.action)
     .bind(entry.target_type)
     .bind(entry.target_id)
     .bind(&entry.details)
+    .bind(entry.ip.map(|ip| ip.to_string()))
     .fetch_one(executor)
     .await
 }
