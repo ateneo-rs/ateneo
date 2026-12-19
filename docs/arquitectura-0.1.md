@@ -343,7 +343,7 @@ Versiones vigentes al 27 de noviembre de 2026.
 
 | Trabajo | Qué revisa |
 |---|---|
-| fmt y clippy | `cargo fmt --check` y `cargo clippy -- -D warnings` |
+| fmt y clippy | `cargo fmt --check` y `cargo clippy --locked -- -D warnings` |
 | test | Pruebas contra PostgreSQL 15 a 18 (matriz), incluida la búsqueda de `pg_dump` |
 | deny | `cargo-deny` con `EmbarkStudios/cargo-deny-action` |
 | reglas del proyecto | Encabezado SPDX en cada archivo, firma DCO y Conventional Commits |
@@ -361,6 +361,8 @@ Lo que hace el paso A3, en `.github/workflows/ci.yml`:
 - **reglas del proyecto:** `scripts/check-spdx.sh` revisa el encabezado en los archivos de código (Rust, TOML, SQL, Fluent, YAML, scripts y, cuando existan, los del panel y las plantillas). Los Markdown, JSON, `Cargo.lock` y `LICENSE` quedan fuera. `scripts/check-commits.sh` revisa Conventional Commits y la firma DCO del autor solo en los commits nuevos de cada push o pull request. Los tres primeros commits del repositorio son anteriores a la regla y no se revisan.
 - **panel, paquete y consola** se agregan cuando existan el panel (paso 7), `.sqlx/` y la detección de terminal (A5).
 - **fuzz y zap** se agregan en los pasos S3 y S4 de la etapa de seguridad (ver "Seguridad (etapa S)").
+- **En todos los trabajos:** cargo corre con `--locked`, para que el CI falle si `Cargo.lock` no coincide en vez de resolver otras versiones, y `actions/checkout` usa `persist-credentials: false`, porque ningún paso necesita el token de GitHub después de bajar el código. La excepción es `cargo fuzz run`, que no acepta `--locked`.
+- **Dependabot:** revisa cargo, npm y GitHub Actions cada lunes, con `cooldown` de 7 días (`default-days: 7`): no propone versiones publicadas hace menos de 7 días. La espera no se aplica a las actualizaciones de seguridad.
 
 ### `deny.toml`
 
@@ -480,7 +482,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
   - el corpus de cada objetivo (`fuzz/corpus/<objetivo>`) se restaura de la caché del CI, la carpeta se crea si no existe para que la primera ejecución sin caché no falle, y se vuelve a guardar aunque el fuzzing falle; las regresiones de `crates/ateneo-core/tests/fuzz_regressions/<objetivo>` se agregan como corpus de solo lectura cuando la carpeta existe;
   - si aparece un fallo, `fuzz/artifacts/<objetivo>` se sube como artefacto y se guarda 30 días;
   - un trabajo aparte corre cargo-deny sobre `fuzz/Cargo.toml` con el mismo `deny.toml`;
-  - todas las acciones van fijadas por SHA completo, con su versión en comentario.
+  - todas las acciones van fijadas por SHA completo, con su versión en comentario, y `actions/checkout` no guarda el token (`persist-credentials: false`).
 - **Pasada semanal y repositorios sin actividad:** GitHub desactiva los workflows programados cuando el repositorio pasa 60 días sin actividad. Si eso pasa, la pasada del domingo se vuelve a activar desde la pestaña Actions.
 - **Nunca en el equipo de desarrollo:** nightly y cargo-fuzz solo se instalan en el CI, nunca en el equipo del responsable del proyecto. Los ejecutables de fuzzing se parecen a lo que buscan los antivirus, y las pasadas largas ocupan el equipo.
 - **Dependencias:** los objetivos viven en su propio crate `fuzz/`, fuera del workspace y del binario. libfuzzer-sys, que trae cargo-fuzz, se justifica con la regla de dependencias de `CLAUDE.md` en el paso S3 y se anota en "Revisión de dependencias".

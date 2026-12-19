@@ -280,7 +280,7 @@ El repositorio ya cumple todos los estándares de comunidad de GitHub; el sitio 
 | Archivos de código | Encabezado SPDX con la licencia |
 | Conducta | Contributor Covenant 3.0 |
 | Reportes | Plantillas bilingües de error y de mejora |
-| Dependencias | Dependabot semanal para cargo, npm y GitHub Actions |
+| Dependencias | Dependabot semanal para cargo, npm y GitHub Actions, con espera de 7 días para versiones nuevas |
 | Documentación | Textos con licencia CC BY-SA 4.0 |
 
 ### Sitio del proyecto
