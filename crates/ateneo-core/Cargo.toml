@@ -13,12 +13,14 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
+aes-gcm.workspace = true
 argon2.workspace = true
 base64ct.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha1.workspace = true
 sha2.workspace = true
 subtle.workspace = true
 sqlx.workspace = true
@@ -26,6 +28,7 @@ thiserror.workspace = true
 tokio.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

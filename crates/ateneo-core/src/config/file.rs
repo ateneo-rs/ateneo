@@ -6,16 +6,23 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Item, Table, Value, value};
+use zeroize::Zeroizing;
 
 use super::{
     ConfigError, DEFAULT_DATA_DIR, DEFAULT_MAX_CONNECTIONS, DEFAULT_PORT, ENV_DATA_DIR,
-    ENV_DATABASE_MAX_CONNECTIONS, ENV_DATABASE_URL, ENV_DOMAIN, ENV_PORT, parse_file,
-    validate_data_dir, validate_database_url, validate_domain, validate_max_connections,
-    validate_port,
+    ENV_DATABASE_MAX_CONNECTIONS, ENV_DATABASE_URL, ENV_DOMAIN, ENV_PORT, InvalidReason,
+    parse_file, validate_data_dir, validate_database_url, validate_domain,
+    validate_max_connections, validate_port,
 };
+use crate::auth::keys::EncryptionKey;
 
 const DATABASE: &str = "database";
 const URL_FILE: &str = "url_file";
+const ENCRYPTION: &str = "encryption";
+const KEY_ID: &str = "key_id";
+const KEY: &str = "key";
+
+pub const FIRST_KEY_ID: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKey {
@@ -189,6 +196,71 @@ pub fn prepare_edit(path: &Path, text: &str, key: FileKey, raw: &str) -> Result<
         new,
         contents,
     })
+}
+
+pub fn encryption_key(path: &Path) -> Result<Option<EncryptionKey>, ConfigError> {
+    let Some(text) = read_optional(path)? else {
+        return Ok(None);
+    };
+    read_key(&parse_document(path, &text)?)
+}
+
+pub fn ensure_encryption_key(path: &Path) -> Result<EncryptionKey, ConfigError> {
+    let text = read_optional(path)?;
+    let mut doc = match &text {
+        Some(text) => parse_document(path, text)?,
+        None => DocumentMut::new(),
+    };
+    if let Some(key) = read_key(&doc)? {
+        return Ok(key);
+    }
+    let key =
+        EncryptionKey::generate(FIRST_KEY_ID).map_err(|source| ConfigError::Random { source })?;
+    let mut table = Table::new();
+    table[KEY_ID] = value(i64::from(key.id()));
+    table[KEY] = value(key.to_base64().as_str());
+    doc[ENCRYPTION] = Item::Table(table);
+    let contents = Zeroizing::new(doc.to_string());
+    match text {
+        Some(_) => replace(path, &contents)?,
+        None => create_new(path, &contents)?,
+    }
+    Ok(key)
+}
+
+fn read_optional(path: &Path) -> Result<Option<Zeroizing<String>>, ConfigError> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(Zeroizing::new(text))),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(ConfigError::Read {
+            path: path.to_path_buf(),
+            source,
+        }),
+    }
+}
+
+fn read_key(doc: &DocumentMut) -> Result<Option<EncryptionKey>, ConfigError> {
+    let Some(table) = doc.get(ENCRYPTION) else {
+        return Ok(None);
+    };
+    let id = table
+        .get(KEY_ID)
+        .and_then(Item::as_integer)
+        .and_then(|id| u32::try_from(id).ok())
+        .filter(|id| *id >= FIRST_KEY_ID && i32::try_from(*id).is_ok())
+        .ok_or(ConfigError::Invalid {
+            key: "encryption.key_id",
+            reason: InvalidReason::KeyId,
+        })?;
+    let key = table
+        .get(KEY)
+        .and_then(Item::as_str)
+        .and_then(|text| EncryptionKey::from_base64(id, text))
+        .ok_or(ConfigError::Invalid {
+            key: "encryption.key",
+            reason: InvalidReason::NotAKey,
+        })?;
+    Ok(Some(key))
 }
 
 fn parse_document(path: &Path, text: &str) -> Result<DocumentMut, ConfigError> {

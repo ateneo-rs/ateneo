@@ -191,6 +191,14 @@ async fn automatic_init_installs_from_variables(pool: PgPool) {
     let file = fs::read_to_string(&path).unwrap();
     assert!(file.contains("domain = \"repositorio.demo.edu.ec\""));
     assert!(!file.contains(":ateneo@"));
+    let key = ateneo_core::config::encryption_key(&path).unwrap().unwrap();
+    assert_eq!(key.id(), ateneo_core::config::FIRST_KEY_ID);
+    let shown = format!(
+        "{}{}",
+        stderr(&output),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert!(!shown.contains(key.to_base64().as_str()));
     assert_eq!(
         ateneo_core::settings::get_text(&pool, "site.timezone")
             .await

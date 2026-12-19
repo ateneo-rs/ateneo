@@ -68,6 +68,12 @@ pub enum ConfigError {
 
     #[error("`{key}` no es una opción de ateneo.toml")]
     UnknownKey { key: String },
+
+    #[error("no se pudo generar la clave de cifrado: {source}")]
+    Random {
+        #[source]
+        source: getrandom::Error,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +86,8 @@ pub enum InvalidReason {
     NoConnections,
     NotPostgres,
     UnknownLanguage(String),
+    KeyId,
+    NotAKey,
 }
 
 impl fmt::Display for InvalidReason {
@@ -99,6 +107,8 @@ impl fmt::Display for InvalidReason {
             Self::NoConnections => write!(f, "debe ser al menos 1"),
             Self::NotPostgres => write!(f, "debe empezar con postgres:// o postgresql://"),
             Self::UnknownLanguage(value) => write!(f, "«{value}» no es un idioma disponible"),
+            Self::KeyId => write!(f, "debe ser un número entre 1 y 2147483647"),
+            Self::NotAKey => write!(f, "debe ser una clave de 32 bytes en Base64"),
         }
     }
 }

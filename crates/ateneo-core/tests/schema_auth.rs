@@ -489,11 +489,13 @@ async fn deleting_an_account_removes_its_data_but_keeps_login_history(pool: PgPo
     .execute(&pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO user_recovery_codes (user_id, code_hash) VALUES ($1::uuid, 'h')")
-        .bind(&ana)
-        .execute(&pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO user_recovery_codes (user_id, slot, code_hash) VALUES ($1::uuid, 0, 'h')",
+    )
+    .bind(&ana)
+    .execute(&pool)
+    .await
+    .unwrap();
     sqlx::query("INSERT INTO role_assignments (user_id, role_id) VALUES ($1::uuid, $2::uuid)")
         .bind(&ana)
         .bind(&reviewer)

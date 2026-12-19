@@ -4,12 +4,13 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use ateneo_core::auth::two_factor;
 use ateneo_core::config::{self, Config, FileAccess};
 use ateneo_core::db;
 use ateneo_core::settings;
 
-use crate::exit::{Exit, db_error, query_error};
-use crate::i18n::{t, tr};
+use crate::exit::{Exit, config_error, db_error, query_error};
+use crate::i18n::{t, tr, tr_count};
 
 const SLOW_CONNECTION: Duration = Duration::from_secs(1);
 #[cfg(windows)]
@@ -155,7 +156,37 @@ pub async fn run() -> Result<(), Exit> {
     } else {
         println!("{}", tr("status-timezone", &[("value", timezone)]));
     }
+
+    let path = config::path();
+    let key = match config::encryption_key(&path) {
+        Ok(key) => key,
+        Err(err) => {
+            println!(
+                "{}",
+                warning(tr(
+                    "status-encryption-key-invalid",
+                    &[("detail", config_error(&err))]
+                ))
+            );
+            None
+        }
+    };
+    let unreadable = two_factor::unreadable_seeds(&pool, key.as_ref()).await?;
+    if unreadable > 0 {
+        println!(
+            "{}",
+            warning(tr_count(
+                "status-two-factor-key-missing",
+                unreadable,
+                &[("path", path.display().to_string())]
+            ))
+        );
+    }
     Ok(())
+}
+
+fn warning(message: String) -> String {
+    tr("warning-line", &[("message", message)])
 }
 
 fn slow_localhost(windows: bool, localhost: bool, elapsed: Duration) -> bool {

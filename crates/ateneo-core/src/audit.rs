@@ -13,6 +13,10 @@ pub const LOGIN_SUCCESS: &str = "auth.login.success";
 pub const LOGOUT: &str = "auth.logout";
 pub const SESSION_CLOSED_OLDEST: &str = "auth.session.closed_oldest";
 pub const THROTTLED: &str = "auth.throttled";
+pub const TWO_FACTOR_ENABLE: &str = "auth.2fa.enable";
+pub const TWO_FACTOR_DISABLE: &str = "auth.2fa.disable";
+pub const RECOVERY_CODE_USED: &str = "auth.recovery_code.used";
+pub const RECOVERY_CODES_REGENERATE: &str = "auth.recovery_codes.regenerate";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {

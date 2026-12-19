@@ -7,21 +7,26 @@ use std::time::Duration;
 use serde_json::json;
 use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
 
 use super::AuthError;
+use super::challenge::{self, ChallengeToken};
 use super::hashing::{self, Verification};
-use super::keys::{LoginEmailKey, normalize_email};
+use super::keys::{EncryptionKey, LoginEmailKey, normalize_email};
 use super::policy;
+use super::recovery::{self, RecoveryCode};
+use super::seal::{self, SealError, SealedSeed};
 use super::session::{self, Client, NewSession};
 use super::throttle::{self, Scope};
+use super::totp;
 use crate::audit::{self, Actor, Entry};
 
 pub const FACTOR_PASSWORD: &str = "password";
+pub const LOGIN_LOCK_NAMESPACE: i32 = 0x4154_4c47;
 
 const OVERLONG_STAND_IN: &str = "ateneo overlong password stand-in";
 
-const LOCK_SQL: &str = "SELECT pg_advisory_xact_lock($1)";
+const LOCK_SQL: &str = "SELECT pg_advisory_xact_lock($1, $2)";
 
 const INSERT_ATTEMPT_SQL: &str = "INSERT INTO login_attempts \
      (occurred_at, email_hash, user_id, ip, success, factor, reason) \
@@ -42,10 +47,39 @@ const HAS_TOTP_SQL: &str = "SELECT EXISTS ( \
 
 const PRIMARY_EMAIL_SQL: &str = "SELECT email FROM user_emails WHERE user_id = $1 AND is_primary";
 
+const CHALLENGE_ACCOUNT_SQL: &str = "SELECT u.kind, u.status, e.email, EXISTS ( \
+         SELECT 1 FROM user_totp t WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL \
+     ) \
+     FROM users u LEFT JOIN user_emails e ON e.user_id = u.id AND e.is_primary \
+     WHERE u.id = $1";
+
+const TOTP_SQL: &str = "SELECT secret_ciphertext, nonce, key_id, last_used_step \
+     FROM user_totp WHERE user_id = $1 AND confirmed_at IS NOT NULL";
+
+const RECOVERY_SQL: &str = "SELECT code_hash FROM user_recovery_codes \
+     WHERE user_id = $1 AND slot = $2 AND used_at IS NULL";
+
+const USE_STEP_SQL: &str = "UPDATE user_totp SET last_used_step = $2 \
+     WHERE user_id = $1 AND confirmed_at IS NOT NULL \
+       AND (last_used_step IS NULL OR last_used_step < $2)";
+
+const USE_CODE_SQL: &str = "UPDATE user_recovery_codes SET used_at = $3 \
+     WHERE user_id = $1 AND slot = $2 AND used_at IS NULL";
+
+const REMAINING_SQL: &str =
+    "SELECT count(*) FROM user_recovery_codes WHERE user_id = $1 AND used_at IS NULL";
+
 #[derive(Debug)]
 pub enum LoginOutcome {
     Success(NewSession),
-    SecondFactorRequired { user_id: Uuid },
+    SecondFactorRequired { challenge: ChallengeToken },
+    Failure,
+    Throttled { retry_after: Duration },
+}
+
+#[derive(Debug)]
+pub enum SecondStepOutcome {
+    Success(NewSession),
     Failure,
     Throttled { retry_after: Duration },
 }
@@ -59,12 +93,30 @@ pub enum ReauthOutcome {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Factor {
+    Password,
+    Totp,
+    RecoveryCode,
+}
+
+impl Factor {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Password => FACTOR_PASSWORD,
+            Self::Totp => "totp",
+            Self::RecoveryCode => "recovery_code",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureReason {
     UnknownEmail,
     NotStaff,
     NoPassword,
     BadPassword,
     Disabled,
+    BadCode,
 }
 
 impl FailureReason {
@@ -75,8 +127,37 @@ impl FailureReason {
             Self::NoPassword => "no_password",
             Self::BadPassword => "bad_password",
             Self::Disabled => "disabled",
+            Self::BadCode => "bad_code",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UsedFactor {
+    Totp { step: u64 },
+    Recovery { slot: u8 },
+}
+
+impl UsedFactor {
+    pub(crate) fn factor(self) -> Factor {
+        match self {
+            Self::Totp { .. } => Factor::Totp,
+            Self::Recovery { .. } => Factor::RecoveryCode,
+        }
+    }
+}
+
+pub(crate) enum CodeCheck {
+    Throttled(Duration),
+    Rejected,
+    Accepted { attempt_id: i64, used: UsedFactor },
+}
+
+type TotpRow = (Vec<u8>, Vec<u8>, i32, Option<i64>);
+
+enum Started {
+    Throttled(Duration),
+    Pending(i64),
 }
 
 enum Checked {
@@ -120,24 +201,107 @@ pub async fn login(
         .fetch_one(pool)
         .await?;
     if has_totp {
+        let network = client.ip.map(throttle::network);
+        let mut tx = pool.begin().await?;
         finish_attempt(
-            pool,
+            &mut *tx,
             attempt_id,
             Some(user_id),
             false,
             Some("second_factor"),
         )
         .await?;
-        return Ok(LoginOutcome::SecondFactorRequired { user_id });
+        let challenge = challenge::create(&mut *tx, user_id, network.as_deref(), now).await?;
+        tx.commit().await?;
+        return Ok(LoginOutcome::SecondFactorRequired { challenge });
     }
 
     let mut tx = pool.begin().await?;
     finish_attempt(&mut *tx, attempt_id, Some(user_id), true, None).await?;
     let new = session::create(&mut tx, user_id, false, client, now).await?;
-    record_success(&mut tx, user_id, new.id, rehashed, false, client.ip).await?;
+    record_success(
+        &mut tx,
+        user_id,
+        new.id,
+        rehashed,
+        false,
+        Factor::Password,
+        client.ip,
+    )
+    .await?;
     session::purge(&mut tx, now).await?;
     tx.commit().await?;
     Ok(LoginOutcome::Success(new))
+}
+
+pub async fn login_second_step(
+    pool: &PgPool,
+    key: &EncryptionKey,
+    challenge_text: &str,
+    code: &str,
+    client: Client<'_>,
+    now: OffsetDateTime,
+) -> Result<SecondStepOutcome, AuthError> {
+    let Some(challenge) = ChallengeToken::parse(challenge_text) else {
+        return Ok(SecondStepOutcome::Failure);
+    };
+    let network = client.ip.map(throttle::network);
+    let Some(user_id) = challenge::find(pool, &challenge, network.as_deref(), now).await? else {
+        return Ok(SecondStepOutcome::Failure);
+    };
+    let account: Option<(String, String, Option<String>, bool)> =
+        sqlx::query_as(CHALLENGE_ACCOUNT_SQL)
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
+    let email = match account {
+        Some((kind, status, Some(email), true)) if kind == "staff" && status == "active" => email,
+        _ => {
+            challenge::delete(pool, &challenge).await?;
+            return Ok(SecondStepOutcome::Failure);
+        }
+    };
+    let email_hash = key.login_email_key().email_hash(&email);
+
+    let (attempt_id, used) =
+        match check_code(pool, key, user_id, &email_hash, code, client.ip, now).await? {
+            CodeCheck::Throttled(retry_after) => {
+                return Ok(SecondStepOutcome::Throttled { retry_after });
+            }
+            CodeCheck::Rejected => {
+                challenge::fail(pool, &challenge).await?;
+                return Ok(SecondStepOutcome::Failure);
+            }
+            CodeCheck::Accepted { attempt_id, used } => (attempt_id, used),
+        };
+
+    let mut tx = pool.begin().await?;
+    let consumed = challenge::delete(&mut *tx, &challenge).await?
+        && consume(&mut tx, user_id, used, now).await?;
+    if !consumed {
+        tx.rollback().await?;
+        reject_code(pool, attempt_id, user_id, &email_hash, client.ip, now).await?;
+        challenge::fail(pool, &challenge).await?;
+        return Ok(SecondStepOutcome::Failure);
+    }
+    finish_attempt(&mut *tx, attempt_id, Some(user_id), true, None).await?;
+    let new = session::create(&mut tx, user_id, true, client, now).await?;
+    record_success(
+        &mut tx,
+        user_id,
+        new.id,
+        false,
+        false,
+        used.factor(),
+        client.ip,
+    )
+    .await?;
+    if let UsedFactor::Recovery { slot } = used {
+        record_recovery_code_used(&mut tx, user_id, slot, client.ip).await?;
+    }
+    session::purge(&mut tx, now).await?;
+    tx.commit().await?;
+    Ok(SecondStepOutcome::Success(new))
 }
 
 pub async fn reauthenticate(
@@ -174,9 +338,178 @@ pub async fn reauthenticate(
     let mut tx = pool.begin().await?;
     finish_attempt(&mut *tx, attempt_id, Some(current.user_id), true, None).await?;
     let new = session::replace(&mut tx, &current, client, now).await?;
-    record_success(&mut tx, current.user_id, new.id, rehashed, true, client.ip).await?;
+    record_success(
+        &mut tx,
+        current.user_id,
+        new.id,
+        rehashed,
+        true,
+        Factor::Password,
+        client.ip,
+    )
+    .await?;
     tx.commit().await?;
     Ok(ReauthOutcome::Renewed(new))
+}
+
+pub(crate) async fn primary_email_hash(
+    pool: &PgPool,
+    key: &EncryptionKey,
+    user_id: Uuid,
+) -> Result<Option<[u8; 32]>, AuthError> {
+    let email: Option<String> = sqlx::query_scalar(PRIMARY_EMAIL_SQL)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(email.map(|email| key.login_email_key().email_hash(&email)))
+}
+
+pub(crate) async fn check_code(
+    pool: &PgPool,
+    key: &EncryptionKey,
+    user_id: Uuid,
+    email_hash: &[u8; 32],
+    code: &str,
+    ip: Option<IpAddr>,
+    now: OffsetDateTime,
+) -> Result<CodeCheck, AuthError> {
+    let recovery = RecoveryCode::parse(code);
+    let factor = if recovery.is_some() {
+        Factor::RecoveryCode
+    } else {
+        Factor::Totp
+    };
+    let network = ip.map(throttle::network);
+    let attempt_id = match start_attempt(
+        pool,
+        email_hash,
+        network.as_deref(),
+        ip,
+        Some(user_id),
+        factor,
+        now,
+    )
+    .await?
+    {
+        Started::Throttled(retry_after) => return Ok(CodeCheck::Throttled(retry_after)),
+        Started::Pending(attempt_id) => attempt_id,
+    };
+
+    let used = match &recovery {
+        Some(code) => verify_recovery_code(pool, user_id, code).await?,
+        None => verify_totp(pool, key, user_id, code, now).await?,
+    };
+    match used {
+        Some(used) => Ok(CodeCheck::Accepted { attempt_id, used }),
+        None => {
+            reject_code(pool, attempt_id, user_id, email_hash, ip, now).await?;
+            Ok(CodeCheck::Rejected)
+        }
+    }
+}
+
+pub(crate) async fn reject_code(
+    pool: &PgPool,
+    attempt_id: i64,
+    user_id: Uuid,
+    email_hash: &[u8; 32],
+    ip: Option<IpAddr>,
+    now: OffsetDateTime,
+) -> Result<(), AuthError> {
+    let network = ip.map(throttle::network);
+    record_failure(
+        pool,
+        attempt_id,
+        Some(user_id),
+        FailureReason::BadCode,
+        email_hash,
+        network.as_deref(),
+        ip,
+        now,
+    )
+    .await
+}
+
+pub(crate) async fn finish_code(
+    executor: impl PgExecutor<'_>,
+    attempt_id: i64,
+    user_id: Uuid,
+) -> sqlx::Result<()> {
+    finish_attempt(executor, attempt_id, Some(user_id), true, None).await
+}
+
+pub(crate) async fn consume(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    used: UsedFactor,
+    now: OffsetDateTime,
+) -> sqlx::Result<bool> {
+    let done = match used {
+        UsedFactor::Totp { step } => {
+            let Ok(step) = i64::try_from(step) else {
+                return Ok(false);
+            };
+            sqlx::query(USE_STEP_SQL)
+                .bind(user_id)
+                .bind(step)
+                .execute(&mut **tx)
+                .await?
+        }
+        UsedFactor::Recovery { slot } => {
+            sqlx::query(USE_CODE_SQL)
+                .bind(user_id)
+                .bind(i16::from(slot))
+                .bind(now)
+                .execute(&mut **tx)
+                .await?
+        }
+    };
+    Ok(done.rows_affected() == 1)
+}
+
+async fn verify_totp(
+    pool: &PgPool,
+    key: &EncryptionKey,
+    user_id: Uuid,
+    code: &str,
+    now: OffsetDateTime,
+) -> Result<Option<UsedFactor>, AuthError> {
+    let row: Option<TotpRow> = sqlx::query_as(TOTP_SQL)
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    let Some((ciphertext, nonce, key_id, last_used_step)) = row else {
+        return Ok(None);
+    };
+    let nonce =
+        <[u8; seal::NONCE_BYTES]>::try_from(nonce.as_slice()).map_err(|_| SealError::Corrupt)?;
+    let seed = seal::open(
+        key,
+        user_id,
+        &SealedSeed {
+            ciphertext,
+            nonce,
+            key_id,
+        },
+    )?;
+    let last_used_step = last_used_step.and_then(|step| u64::try_from(step).ok());
+    let step = totp::verify(&seed, code, now.unix_timestamp(), last_used_step)?;
+    Ok(step.map(|step| UsedFactor::Totp { step }))
+}
+
+async fn verify_recovery_code(
+    pool: &PgPool,
+    user_id: Uuid,
+    code: &RecoveryCode,
+) -> Result<Option<UsedFactor>, AuthError> {
+    let stored: Option<String> = sqlx::query_scalar(RECOVERY_SQL)
+        .bind(user_id)
+        .bind(i16::from(code.slot()))
+        .fetch_optional(pool)
+        .await?;
+    let verification = hashing::verify(code.digits(), stored.as_deref()).await?;
+    Ok(matches!(verification, Verification::Verified { .. })
+        .then_some(UsedFactor::Recovery { slot: code.slot() }))
 }
 
 async fn check_password(
@@ -191,21 +524,20 @@ async fn check_password(
     let email_hash = key.email_hash(&email);
     let network = ip.map(throttle::network);
 
-    let mut tx = pool.begin().await?;
-    sqlx::query(LOCK_SQL)
-        .bind(lock_key(&email_hash))
-        .execute(&mut *tx)
-        .await?;
-    let counts = throttle::counts(&mut tx, &email_hash, network.as_deref(), now).await?;
-    if let Some(wait) = counts.wait(now) {
-        if !throttle::rejection_recorded(&mut tx, &email_hash, network.as_deref(), &wait).await? {
-            insert_attempt(&mut *tx, &email_hash, ip, Some("throttled"), now).await?;
-        }
-        tx.commit().await?;
-        return Ok(Checked::Throttled(wait.retry_after(now)));
-    }
-    let attempt_id = insert_attempt(&mut *tx, &email_hash, ip, Some("pending"), now).await?;
-    tx.commit().await?;
+    let attempt_id = match start_attempt(
+        pool,
+        &email_hash,
+        network.as_deref(),
+        ip,
+        None,
+        Factor::Password,
+        now,
+    )
+    .await?
+    {
+        Started::Throttled(retry_after) => return Ok(Checked::Throttled(retry_after)),
+        Started::Pending(attempt_id) => attempt_id,
+    };
 
     let account: Option<(Uuid, String, String, Option<String>)> = sqlx::query_as(FIND_ACCOUNT_SQL)
         .bind(&email)
@@ -272,6 +604,48 @@ async fn check_password(
     Ok(Checked::Rejected)
 }
 
+async fn start_attempt(
+    pool: &PgPool,
+    email_hash: &[u8; 32],
+    network: Option<&str>,
+    ip: Option<IpAddr>,
+    user_id: Option<Uuid>,
+    factor: Factor,
+    now: OffsetDateTime,
+) -> Result<Started, AuthError> {
+    let mut tx = pool.begin().await?;
+    lock(&mut tx, email_hash).await?;
+    let counts = throttle::counts(&mut tx, email_hash, network, now).await?;
+    if let Some(wait) = counts.wait(now) {
+        if !throttle::rejection_recorded(&mut tx, email_hash, network, &wait).await? {
+            insert_attempt(
+                &mut *tx,
+                email_hash,
+                user_id,
+                ip,
+                factor,
+                Some("throttled"),
+                now,
+            )
+            .await?;
+        }
+        tx.commit().await?;
+        return Ok(Started::Throttled(wait.retry_after(now)));
+    }
+    let attempt_id = insert_attempt(
+        &mut *tx,
+        email_hash,
+        user_id,
+        ip,
+        factor,
+        Some("pending"),
+        now,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Started::Pending(attempt_id))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn record_failure(
     pool: &PgPool,
@@ -284,10 +658,7 @@ async fn record_failure(
     now: OffsetDateTime,
 ) -> Result<(), AuthError> {
     let mut tx = pool.begin().await?;
-    sqlx::query(LOCK_SQL)
-        .bind(lock_key(email_hash))
-        .execute(&mut *tx)
-        .await?;
+    lock(&mut tx, email_hash).await?;
     finish_attempt(&mut *tx, attempt_id, user_id, false, Some(reason.as_str())).await?;
     let counts = throttle::counts(&mut tx, email_hash, network, now).await?;
     let user = user_id.map(|id| id.to_string());
@@ -310,11 +681,12 @@ async fn record_failure(
 }
 
 async fn record_success(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tx: &mut Transaction<'_, Postgres>,
     user_id: Uuid,
     session_id: Uuid,
     rehashed: bool,
     reauth: bool,
+    factor: Factor,
     ip: Option<IpAddr>,
 ) -> sqlx::Result<i64> {
     let user = user_id.to_string();
@@ -323,7 +695,7 @@ async fn record_success(
         &Entry::new(Actor::User(user_id), audit::LOGIN_SUCCESS)
             .target("user", &user)
             .details(json!({
-                "factor": FACTOR_PASSWORD,
+                "factor": factor.as_str(),
                 "session_id": session_id.to_string(),
                 "rehashed": rehashed,
                 "reauth": reauth,
@@ -333,20 +705,55 @@ async fn record_success(
     .await
 }
 
+async fn record_recovery_code_used(
+    tx: &mut Transaction<'_, Postgres>,
+    user_id: Uuid,
+    slot: u8,
+    ip: Option<IpAddr>,
+) -> sqlx::Result<i64> {
+    let remaining: i64 = sqlx::query_scalar(REMAINING_SQL)
+        .bind(user_id)
+        .fetch_one(&mut **tx)
+        .await?;
+    let user = user_id.to_string();
+    audit::record(
+        &mut **tx,
+        &Entry::new(Actor::User(user_id), audit::RECOVERY_CODE_USED)
+            .target("user", &user)
+            .details(json!({
+                "slot": recovery::slot_letter(slot).to_string(),
+                "remaining": remaining,
+            }))
+            .ip(ip),
+    )
+    .await
+}
+
+async fn lock(conn: &mut PgConnection, email_hash: &[u8; 32]) -> sqlx::Result<()> {
+    sqlx::query(LOCK_SQL)
+        .bind(LOGIN_LOCK_NAMESPACE)
+        .bind(lock_key(email_hash))
+        .execute(conn)
+        .await?;
+    Ok(())
+}
+
 async fn insert_attempt<'e>(
     executor: impl PgExecutor<'e>,
     email_hash: &[u8; 32],
+    user_id: Option<Uuid>,
     ip: Option<IpAddr>,
+    factor: Factor,
     reason: Option<&str>,
     now: OffsetDateTime,
 ) -> sqlx::Result<i64> {
     sqlx::query_scalar(INSERT_ATTEMPT_SQL)
         .bind(now)
         .bind(&email_hash[..])
-        .bind(None::<Uuid>)
+        .bind(user_id)
         .bind(ip.map(|ip| ip.to_string()))
         .bind(false)
-        .bind(FACTOR_PASSWORD)
+        .bind(factor.as_str())
         .bind(reason)
         .fetch_one(executor)
         .await
@@ -369,8 +776,8 @@ async fn finish_attempt<'e>(
     Ok(())
 }
 
-fn lock_key(email_hash: &[u8; 32]) -> i64 {
-    let mut bytes = [0u8; 8];
-    bytes.copy_from_slice(&email_hash[..8]);
-    i64::from_be_bytes(bytes)
+fn lock_key(email_hash: &[u8; 32]) -> i32 {
+    email_hash
+        .first_chunk::<4>()
+        .map_or(0, |bytes| i32::from_be_bytes(*bytes))
 }

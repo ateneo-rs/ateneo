@@ -656,6 +656,10 @@ async fn finish(pool: &PgPool, answers: &Answers, path: &Path) -> Result<(), Exi
         spinner.error(&config_error(&err));
         return failed();
     }
+    if let Err(err) = config::ensure_encryption_key(path) {
+        spinner.error(&config_error(&err));
+        return failed();
+    }
     spinner.stop(&tr("init-saved", &[("path", path.display().to_string())]));
 
     cliclack::outro(t("init-next-step")).or_cancel()?;

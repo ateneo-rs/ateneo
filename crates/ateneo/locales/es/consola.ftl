@@ -59,8 +59,9 @@ config-error-invalid = `{ $key }` no es válido: { $reason }.
 config-error-conflict = Usa `{ $first }` o `{ $second }`, no los dos a la vez.
 config-error-exists = Ya existe { $path }.
 config-error-write = No se pudo escribir { $path }: { $detail }
-config-error-protect = No se guardó { $path }, porque no se pudo dejar legible solo para tu usuario, SYSTEM y Administradores ({ $detail }). El archivo guarda la contraseña de la base y Ateneo no lo escribe sin proteger. Pasa con discos que no guardan permisos, como FAT32, exFAT o algunas carpetas de red: guárdalo en un disco NTFS o indica otra ruta con ATENEO_CONFIG.
+config-error-protect = No se guardó { $path }, porque no se pudo dejar legible solo para tu usuario, SYSTEM y Administradores ({ $detail }). El archivo guarda la contraseña de la base y la clave de cifrado, y Ateneo no lo escribe sin proteger. Pasa con discos que no guardan permisos, como FAT32, exFAT o algunas carpetas de red: guárdalo en un disco NTFS o indica otra ruta con ATENEO_CONFIG.
 config-error-unknown-key = `{ $key }` no es una opción de ateneo.toml.
+config-error-random = No se pudo generar la clave de cifrado: { $detail }
 
 reason-empty = está vacío
 reason-protocol = «{ $value }» lleva el protocolo; escribe solo el dominio, por ejemplo repositorio.ejemplo.edu.ec
@@ -69,6 +70,8 @@ reason-not-a-number = «{ $value }» no es un número válido
 reason-port-range = debe ser un número entre 1 y 65535
 reason-no-connections = debe ser al menos 1
 reason-not-postgres = debe empezar con postgres:// o postgresql://
+reason-key-id = debe ser un número entre 1 y 2147483647
+reason-not-a-key = debe ser una clave de 32 bytes en Base64
 reason-unknown-language = «{ $value }» no es un idioma disponible. Idiomas: { $options }
 
 db-error-credentials = El usuario o la contraseña de PostgreSQL no son correctos.
@@ -191,9 +194,9 @@ status-title = Ateneo { $version }
 status-config-file = Configuración: { $path }
 status-domain = Dominio: { $value }
 status-database = Base de datos: { $value }
-status-config-open-windows = otros usuarios de este equipo pueden leer { $path }, que guarda la contraseña de la base: { $readers }. Para dejarlo solo para ti, SYSTEM y Administradores, ejecuta: { $command }
+status-config-open-windows = otros usuarios de este equipo pueden leer { $path }, que guarda la contraseña de la base y la clave de cifrado: { $readers }. Para dejarlo solo para ti, SYSTEM y Administradores, ejecuta: { $command }
 status-config-everyone = todos (el archivo no tiene lista de permisos)
-status-config-open-unix = otros usuarios de este equipo pueden leer { $path }, que guarda la contraseña de la base (permisos { $mode }). Para dejarlo solo para ti, ejecuta: { $command }
+status-config-open-unix = otros usuarios de este equipo pueden leer { $path }, que guarda la contraseña de la base y la clave de cifrado (permisos { $mode }). Para dejarlo solo para ti, ejecuta: { $command }
 status-config-access-unknown = no se pudieron revisar los permisos de { $path }: { $detail }
 status-connection-ok = Conexión: correcta (PostgreSQL { $version })
 status-connection-failed = Conexión: falló. { $detail }
@@ -208,6 +211,11 @@ status-migrations-hint = Las migraciones pendientes se aplicarán al iniciar el 
 status-site-state = Estado del sitio: { $value }
 status-timezone = Zona horaria: { $value }
 status-timezone-pending = Zona horaria: { $value } (pendiente: no se pudo elegir al instalar). Cámbiala con `ateneo config set site.timezone <zona> --yes`.
+status-encryption-key-invalid = la clave de cifrado de ateneo.toml no es válida: { $detail }
+status-two-factor-key-missing = { $count ->
+        [one] 1 cuenta tiene la verificación en dos pasos guardada con una clave de cifrado que ya no está en { $path }. Esa persona no podrá entrar con su código.
+       *[other] { $count } cuentas tienen la verificación en dos pasos guardada con una clave de cifrado que ya no está en { $path }. Esas personas no podrán entrar con su código.
+    } Recupera el archivo ateneo.toml desde su respaldo. Si no lo tienes, los super admins se recuperan con `ateneo admin reset` y las demás cuentas las restablece un super admin desde el panel; después, cada persona vuelve a activar su verificación.
 
 site-state-install-incomplete = instalación incompleta
 site-state-fresh = recién instalado

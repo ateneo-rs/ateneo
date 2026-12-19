@@ -11,6 +11,7 @@ use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use subtle::ConstantTimeEq;
 
 use super::AuthError;
+use super::challenge;
 use super::token::Token;
 use crate::audit::{self, Actor, Entry};
 
@@ -332,10 +333,17 @@ pub async fn revoke_all(
     Ok(done.rows_affected())
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Purged {
+    pub sessions: u64,
+    pub attempts: u64,
+    pub challenges: u64,
+}
+
 pub async fn purge(
     tx: &mut Transaction<'_, Postgres>,
     now: OffsetDateTime,
-) -> sqlx::Result<(u64, u64)> {
+) -> sqlx::Result<Purged> {
     let cutoff = now - RETENTION;
     let sessions = sqlx::query(PURGE_SESSIONS_SQL)
         .bind(cutoff)
@@ -346,5 +354,10 @@ pub async fn purge(
         .bind(cutoff)
         .execute(&mut **tx)
         .await?;
-    Ok((sessions.rows_affected(), attempts.rows_affected()))
+    let challenges = challenge::purge(&mut **tx, now).await?;
+    Ok(Purged {
+        sessions: sessions.rows_affected(),
+        attempts: attempts.rows_affected(),
+        challenges,
+    })
 }

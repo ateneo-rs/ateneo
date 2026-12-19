@@ -350,3 +350,104 @@ fn database_url_from_env_reads_files_and_conflicts() {
     let err = config::database_url_from_env(|_| Some("x".into())).unwrap_err();
     assert!(matches!(err, ConfigError::Conflict { .. }));
 }
+
+#[test]
+fn the_encryption_key_is_created_once_and_keeps_the_file() {
+    let path = temp_path("encryption");
+    create_new(&path, WITH_COMMENTS).unwrap();
+    assert!(config::encryption_key(&path).unwrap().is_none());
+
+    let created = config::ensure_encryption_key(&path).unwrap();
+    assert_eq!(created.id(), config::FIRST_KEY_ID);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with(WITH_COMMENTS), "{text}");
+    assert!(text.contains("[encryption]"), "{text}");
+    assert!(text.contains(created.to_base64().as_str()));
+
+    let again = config::ensure_encryption_key(&path).unwrap();
+    assert_eq!(again.to_base64(), created.to_base64());
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    let read = config::encryption_key(&path).unwrap().unwrap();
+    assert_eq!(read.to_base64(), created.to_base64());
+
+    let config = Config::from_toml(&path, &text, |name| {
+        (name == config::ENV_DATABASE_URL).then(|| "postgres://db/ateneo".to_string())
+    })
+    .unwrap();
+    assert_eq!(config.domain, "viejo.edu.ec");
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn the_encryption_key_creates_the_file_if_missing() {
+    let path = temp_path("encryption-new");
+    let key = config::ensure_encryption_key(&path).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with("[encryption]"), "{text}");
+    assert_eq!(
+        config::encryption_key(&path).unwrap().unwrap().to_base64(),
+        key.to_base64()
+    );
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn config_set_keeps_the_encryption_key_and_cannot_change_it() {
+    let path = temp_path("encryption-set");
+    create_new(&path, "domain = \"demo.edu\"\n").unwrap();
+    let key = config::ensure_encryption_key(&path).unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+
+    let edit = prepare_edit(&path, &text, FileKey::Port, "9000").unwrap();
+    assert!(edit.contents().contains(key.to_base64().as_str()));
+    assert!(FileKey::from_name("encryption.key").is_none());
+    assert!(FileKey::from_name("encryption.key_id").is_none());
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn an_invalid_encryption_key_is_reported_without_its_value() {
+    let path = temp_path("encryption-invalid");
+    for (text, key, reason) in [
+        (
+            "[encryption]\nkey_id = 0\nkey = \"c2VjcmV0by1tdXktc2VjcmV0by1tdXktc2VjcmV0bzE=\"\n",
+            "encryption.key_id",
+            InvalidReason::KeyId,
+        ),
+        (
+            "[encryption]\nkey_id = 4294967296\nkey = \"c2VjcmV0by1tdXktc2VjcmV0by1tdXktc2VjcmV0bzE=\"\n",
+            "encryption.key_id",
+            InvalidReason::KeyId,
+        ),
+        (
+            "[encryption]\nkey_id = 1\nkey = \"c2VjcmV0by1jb3J0bw==\"\n",
+            "encryption.key",
+            InvalidReason::NotAKey,
+        ),
+        (
+            "[encryption]\nkey_id = 1\n",
+            "encryption.key",
+            InvalidReason::NotAKey,
+        ),
+    ] {
+        fs::write(&path, text).unwrap();
+        let err = config::encryption_key(&path).unwrap_err();
+        assert!(
+            matches!(&err, ConfigError::Invalid { key: found, reason: got } if *found == key && *got == reason),
+            "{err:?}"
+        );
+        let shown = format!("{err} {err:?}");
+        assert!(!shown.contains("c2VjcmV0"), "{shown}");
+        let unchanged = config::ensure_encryption_key(&path).unwrap_err();
+        assert!(matches!(unchanged, ConfigError::Invalid { .. }));
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn reading_the_key_never_creates_a_file() {
+    let path = temp_path("encryption-missing");
+    assert!(config::encryption_key(&path).unwrap().is_none());
+    assert!(!path.exists());
+}

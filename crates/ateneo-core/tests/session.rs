@@ -393,9 +393,9 @@ async fn old_sessions_and_attempts_are_purged_after_ninety_days(pool: PgPool) {
     }
 
     let mut tx = pool.begin().await.unwrap();
-    let (sessions, attempts) = session::purge(&mut tx, now).await.unwrap();
+    let purged = session::purge(&mut tx, now).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!((sessions, attempts), (3, 1));
+    assert_eq!((purged.sessions, purged.attempts), (3, 1));
 
     let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM sessions ORDER BY created_at")
         .fetch_all(&pool)

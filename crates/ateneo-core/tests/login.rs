@@ -195,8 +195,10 @@ fn login_email_hash_uses_a_derived_key() {
 fn keys_never_show_their_bytes() {
     let key = EncryptionKey::new(3, [7u8; 32]);
     let shown = format!("{key:?} {:?}", key.login_email_key());
-    assert!(shown.contains("***"), "{shown}");
-    assert!(!shown.contains("7, 7"), "{shown}");
+    assert_eq!(
+        shown,
+        "EncryptionKey { id: 3, bytes: [REDACTED] } LoginEmailKey([REDACTED])"
+    );
     assert_eq!(key.id(), 3);
 }
 
@@ -398,10 +400,15 @@ async fn accounts_with_totp_get_no_session_yet(pool: PgPool) {
     confirm_totp(&pool, user_id).await;
 
     let outcome = attempt(&pool, EMAIL, PASSWORD, v4(1), at(0)).await;
-    let LoginOutcome::SecondFactorRequired { user_id: pending } = outcome else {
+    let LoginOutcome::SecondFactorRequired { challenge } = outcome else {
         panic!("{outcome:?}");
     };
-    assert_eq!(pending, user_id);
+    let stored: (Uuid, Vec<u8>) =
+        sqlx::query_as("SELECT user_id, token_hash FROM login_challenges")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stored, (user_id, challenge.hash().to_vec()));
     let sessions: i64 = sqlx::query_scalar("SELECT count(*) FROM sessions")
         .fetch_one(&pool)
         .await

@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 
 use crate::settings;
 
@@ -21,8 +22,8 @@ pub use error::{ConfigError, InvalidReason};
 #[cfg(windows)]
 pub use file::Reader;
 pub use file::{
-    Edit, FileAccess, FileKey, NewConfig, create_new, current_value, file_access, prepare_edit,
-    replace,
+    Edit, FIRST_KEY_ID, FileAccess, FileKey, NewConfig, create_new, current_value, encryption_key,
+    ensure_encryption_key, file_access, prepare_edit, replace,
 };
 pub use url::{DEFAULT_DATABASE_PORT, DatabaseParts, redact_url, validate_host, validate_name};
 
@@ -131,6 +132,8 @@ struct FileConfig {
     data_dir: Option<PathBuf>,
     #[serde(default)]
     database: FileDatabase,
+    #[serde(default, rename = "encryption")]
+    _encryption: Option<IgnoredAny>,
 }
 
 #[derive(Debug, Default, Deserialize)]

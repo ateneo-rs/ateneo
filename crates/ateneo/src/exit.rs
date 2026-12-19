@@ -142,6 +142,9 @@ pub fn config_error(err: &ConfigError) -> String {
         ConfigError::UnknownKey { key } => {
             tr("config-error-unknown-key", &[("key", key.to_string())])
         }
+        ConfigError::Random { source } => {
+            tr("config-error-random", &[("detail", source.to_string())])
+        }
     }
 }
 
@@ -158,6 +161,8 @@ pub fn invalid_reason(reason: &InvalidReason) -> String {
         InvalidReason::PortOutOfRange => t("reason-port-range"),
         InvalidReason::NoConnections => t("reason-no-connections"),
         InvalidReason::NotPostgres => t("reason-not-postgres"),
+        InvalidReason::KeyId => t("reason-key-id"),
+        InvalidReason::NotAKey => t("reason-not-a-key"),
         InvalidReason::UnknownLanguage(value) => tr(
             "reason-unknown-language",
             &[

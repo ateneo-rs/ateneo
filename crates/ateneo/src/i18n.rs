@@ -21,12 +21,22 @@ pub fn t(id: &str) -> String {
     LOCALES.lookup(&LANGUAGE, id)
 }
 
-pub fn tr(id: &str, args: &[(&'static str, String)]) -> String {
-    let args: HashMap<Cow<'static, str>, FluentValue<'static>> = args
-        .iter()
+type Args = HashMap<Cow<'static, str>, FluentValue<'static>>;
+
+fn values(args: &[(&'static str, String)]) -> Args {
+    args.iter()
         .map(|(name, value)| (Cow::Borrowed(*name), FluentValue::from(value.clone())))
-        .collect();
-    LOCALES.lookup_with_args(&LANGUAGE, id, &args)
+        .collect()
+}
+
+pub fn tr(id: &str, args: &[(&'static str, String)]) -> String {
+    LOCALES.lookup_with_args(&LANGUAGE, id, &values(args))
+}
+
+pub fn tr_count(id: &str, count: i64, args: &[(&'static str, String)]) -> String {
+    let mut values = values(args);
+    values.insert(Cow::Borrowed("count"), FluentValue::from(count));
+    LOCALES.lookup_with_args(&LANGUAGE, id, &values)
 }
 
 #[cfg(test)]
@@ -38,7 +48,7 @@ mod tests {
 
     fn ids_in(source: &str) -> Vec<String> {
         let mut ids = Vec::new();
-        for marker in ["t(\"", "tr(\""] {
+        for marker in ["t(\"", "tr(\"", "tr_count(\""] {
             let mut rest = source;
             while let Some(start) = rest.find(marker) {
                 let standalone = rest[..start]
@@ -92,6 +102,17 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    fn counts_choose_singular_or_plural() {
+        let path = [("path", "ateneo.toml".to_string())];
+        let one = tr_count("status-two-factor-key-missing", 1, &path);
+        assert!(one.starts_with("1 cuenta tiene "), "{one}");
+        assert!(one.contains("Esa persona no podrá"), "{one}");
+        let three = tr_count("status-two-factor-key-missing", 3, &path);
+        assert!(three.starts_with("3 cuentas tienen "), "{three}");
+        assert!(three.contains("Esas personas no podrán"), "{three}");
     }
 
     #[test]

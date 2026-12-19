@@ -787,7 +787,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Los códigos TOTP y de respaldo cuentan en el mismo contador (commit 5). `admin reset` y un super admin (paso 7) también pueden borrar el contador.
   - **Sin carreras:** con un candado de PostgreSQL por correo, se revisan los límites y se anota el intento como `pending`, que ya cuenta como fallo. Después corre Argon2id, sin tener ocupada una conexión, y al final se anota el resultado.
 - **Sin bloqueos maliciosos:** una cuenta nunca queda bloqueada para siempre; la espera más larga es de 15 minutos. Quien falla a propósito desde otra red no deja afuera a la persona en su red de siempre, porque los límites por cuenta y por IP no se aplican a los lugares conocidos. El costo: si la cuenta está bajo ataque, quien entra por primera vez desde una red nueva tiene que esperar. En una universidad, donde todo el campus suele salir por una sola IP, los lugares conocidos evitan que 30 fallos de cualquiera dejen afuera al campus entero.
-- **Registro de intentos para ASVS (16.3.1):** `login_attempts` es el registro de los intentos de autenticación, con su motivo (`unknown_email`, `no_password`, `not_staff`, `disabled`, `bad_password`, `second_factor`, `throttled`). Se usa para los límites y se borra a los 90 días. De cada espera solo se anota el primer intento rechazado; los siguientes responden igual sin escribir en la base, para que nadie la llene a la velocidad de la red.
+- **Registro de intentos para ASVS (16.3.1):** `login_attempts` es el registro de los intentos de autenticación, con su motivo (`unknown_email`, `no_password`, `not_staff`, `disabled`, `bad_password`, `bad_code`, `second_factor`, `throttled`). Se usa para los límites y se borra a los 90 días. De cada espera solo se anota el primer intento rechazado; los siguientes responden igual sin escribir en la base, para que nadie la llene a la velocidad de la red.
 - **En `audit_log`, que no se puede borrar,** solo van los inicios de sesión correctos, las salidas, las sesiones cerradas por la sexta y el comienzo de cada espera (ver "Registro"). Los fallos no, para que un atacante no la haga crecer sin límite.
 - **El correo en `login_attempts`** no se guarda en claro ni como SHA-256 simple: los correos se adivinan fácil, y con una copia de la base bastaría calcular el SHA-256 de los correos de la institución para saber quién intentó entrar. Se guarda como HMAC-SHA256 del correo en minúsculas, con una clave secreta de la instalación (ver "Clave de cifrado"). Sigue midiendo 32 bytes, y sirve igual para contar los intentos de una misma cuenta.
 
@@ -798,7 +798,10 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 - **HMAC-SHA-1, por compatibilidad:** el Apéndice C de ASVS 5.0 marca HMAC-SHA-1 como "legado" (L): no se recomienda en diseños nuevos, pero se acepta por compatibilidad. Varias apps de autenticación muy usadas ignoran el algoritmo del enlace `otpauth://` y calculan siempre con SHA-1, así que con SHA-256 la verificación no funcionaría para muchas personas. El riesgo es bajo: HMAC-SHA-1 no depende de que SHA-1 resista colisiones, y cada código vive 30 segundos. Queda en el inventario criptográfico como excepción justificada.
 - **Semilla:** 160 bits del generador aleatorio del sistema operativo. Se muestra en Base32 como clave manual, y en el enlace `otpauth://` para el QR del paso 7. La codificación Base32 es propia, de unas 20 líneas, y se compara con los vectores de RFC 4648.
 - **Activación:** la semilla queda pendiente hasta que la persona escribe un código correcto (`confirmed_at`). Recién entonces se activa y se muestran los 10 códigos de respaldo, una sola vez.
-- **Códigos de respaldo:** 10 códigos de 8 dígitos con el formato `0000-0000` (unos 26,6 bits cada uno). Se guardan con Argon2id y una sal de 128 bits, sirven una sola vez, y generar otros anula los anteriores.
+- **Códigos de respaldo:** 10 códigos con el formato `L-0000-0000`, por ejemplo `C-4821-9073`. La letra, de la A a la J, es el número del código y no es secreta; los 8 dígitos sí (unos 26,6 bits cada uno). Se guardan con Argon2id y una sal de 128 bits, sirven una sola vez, y generar otros anula los anteriores. Al revisar uno, se busca solo la fila de esa letra y se calcula un solo Argon2id; si la fila ya se usó o no existe, se calcula el hash falso, para que el tiempo sea el mismo.
+- **Segundo paso del inicio de sesión:** si la contraseña está bien y la cuenta tiene TOTP, `login` entrega un token de 256 bits y guarda solo su SHA-256 en `login_challenges`. El token vale 5 minutos, solo para esa cuenta y desde la misma IP o `/64` (sin IP, solo sin IP), admite 5 códigos equivocados y se borra al completar el ingreso o al quinto fallo. El segundo paso distingue TOTP y código de respaldo por el formato, y sus intentos cuentan en los mismos límites que la contraseña, con el mismo candado.
+- **Cambios en la verificación:** activarla, confirmarla, desactivarla y generar códigos nuevos exigen haber escrito la contraseña hace 5 minutos o menos. Desactivarla exige además un código TOTP o de respaldo válido, y borra la semilla, los códigos de respaldo y los tokens del segundo paso.
+- **Secretos en memoria:** la clave de `[encryption]`, las semillas, los códigos de respaldo y el token del segundo paso viven en tipos que se borran con `zeroize` al soltarlos, muestran `[REDACTED]` en `Debug` y no se pueden serializar.
 - **Comparación en tiempo constante:** los códigos se comparan con `ConstantTimeEq` de `subtle`, del equipo dalek-cryptography. No se usa una comparación propia, porque las optimizaciones del compilador pueden hacer que deje de tardar siempre lo mismo.
 
 ### Verificación en dos pasos obligatoria
@@ -819,7 +822,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 ### Clave de cifrado
 
 - **Para qué:** las semillas TOTP se guardan cifradas con AES-256-GCM. Así, un volcado de la base, o un respaldo de `backup now`, que va sin cifrar, no permite saltarse la verificación en dos pasos.
-- **Dónde:** `init` crea una clave aleatoria de 256 bits y la guarda en `ateneo.toml`, en `[encryption]`, con `key_id` y `key` (en Base64). El archivo ya tiene los permisos de A6. Si una instalación anterior no tiene clave, la crea el primer comando que la necesita. `config set` no la cambia.
+- **Dónde:** `init` crea una clave aleatoria de 256 bits y la guarda en `ateneo.toml`, en `[encryption]`, con `key_id` y `key` (en Base64). El archivo ya tiene los permisos de A6. Si una instalación anterior no tiene clave, la crea el primer comando que la necesita. `config set` no la cambia. La clave no entra en `Config`, que se copia y se compara; se lee aparte con `config::encryption_key`, y `status` la lee sin crearla.
 - **Cómo:** cada semilla se cifra con un nonce aleatorio de 96 bits. El id de la cuenta va como dato asociado, para que una semilla copiada a otra cuenta no sirva. Cada fila guarda el `key_id` con que se cifró, para poder cambiar de clave más adelante; el comando para rotarla queda pendiente para S5.
 - **Si se pierde `ateneo.toml`, se pierden todas las verificaciones en dos pasos.** La base sigue bien, pero ninguna semilla se puede leer. En ese caso, `status` avisa que hay semillas guardadas con una clave que ya no está. Los super admins se recuperan con `admin reset` y las demás cuentas las restablece un super admin desde el panel; cada persona vuelve a activar su verificación.
 - **Respaldos:** `ateneo.toml` debe estar en los respaldos, pero guardado aparte del respaldo de la base. Si los dos van juntos, quien obtenga el respaldo tiene a la vez las semillas y la clave. `backup now` (paso 11) nunca incluye `ateneo.toml`. Esto va también al manual de instalación.
@@ -895,6 +898,8 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 | `0003_two_factor.sql` | `user_totp` (`user_id`, semilla cifrada, nonce, `key_id`, `confirmed_at`, `last_used_step`). `user_recovery_codes` (`code_hash`, `used_at`) |
 | `0004_roles.sql` | `roles` (`key` única, `name`, `is_builtin`). `role_permissions` (`role_id`, `permission`). `role_assignments` (`user_id`, `role_id`, `assigned_by`, `assigned_at`). Siembra los cinco roles predefinidos |
 | `0005_sessions.sql` | `sessions` (`token_hash` único, `user_id`, `created_at`, `authenticated_at`, `last_seen_at`, `expires_at`, `mfa`, `ip`, `user_agent` recortado a 256 caracteres, `revoked_at`, `revoke_reason`). `login_attempts` (`occurred_at`, `email_hash` con HMAC-SHA256, `user_id`, `ip`, `success`, `factor`, `reason`, con índices por correo y por IP). Disparador en `audit_log` que rechaza UPDATE y DELETE |
+| `0006_login_challenges.sql` | `login_challenges` (`token_hash` de 32 bytes como clave, `user_id`, `network` como `cidr`, vacío si no hubo IP, `created_at`, `expires_at`, `failures` de 0 a 4) |
+| `0007_recovery_code_slots.sql` | Columna `slot` (0 a 9) en `user_recovery_codes`, única por cuenta |
 
 ### Inventario criptográfico
 
@@ -905,6 +910,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 | Semillas TOTP | AES-256-GCM, nonce de 96 bits, id de la cuenta como dato asociado | Clave de 256 bits | Clave en `ateneo.toml`; texto cifrado en `user_totp` |
 | Códigos TOTP | HMAC-SHA-1 (RFC 6238); "legado", justificado arriba | Semilla de 160 bits | Se calcula al verificar |
 | Tokens de sesión | SHA-256 del token de 256 bits (de `getrandom`) | — | `sessions.token_hash` |
+| Tokens del segundo paso | SHA-256 del token de 256 bits (de `getrandom`) | — | `login_challenges.token_hash` |
 | Correos en `login_attempts` | HMAC-SHA256 del correo en minúsculas | Clave de 256 bits derivada de la de `[encryption]` con HMAC-SHA256 y la etiqueta `ateneo/login-email/v1` | Se calcula al registrar el intento; el resultado queda en `login_attempts.email_hash` |
 | Aleatoriedad | Generador del sistema operativo (CSPRNG) | — | — |
 
@@ -921,7 +927,7 @@ No se usa MD5 para nada, y no se derivan claves de contraseñas.
   - `auth.logout` y `auth.session.closed_oldest`;
   - `auth.throttled` una sola vez cuando empieza una espera: el 5.º fallo de una racha, el 20.º de una cuenta en la hora o el 30.º de una IP en los 15 minutos. Las de racha y de cuenta solo se anotan si la cuenta existe, para que inventar correos no llene `audit_log`;
   - los fallos no van a `audit_log`: quedan en `login_attempts`, que se borra a los 90 días;
-  - `auth.2fa.enable`, `auth.2fa.disable` y `auth.recovery_code.used`;
+  - `auth.2fa.enable`, `auth.2fa.disable` (con el factor que lo confirmó), `auth.recovery_code.used` (con la letra y cuántos quedan) y `auth.recovery_codes.regenerate`;
   - `auth.password.change`;
   - `admin.create` y `admin.reset`;
   - `user.create`, `user.disable` y `role.assign`;
@@ -1032,9 +1038,9 @@ Estados:
 ### Dependencias
 
 Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
-- **Nuevas:** argon2, aes-gcm, hmac, sha1, sha2, rand y subtle; desde el commit 4 también getrandom y base64ct, que ya estaban en `Cargo.lock`. subtle se adelanta al commit 4, para comparar el hash del token.
+- **Nuevas:** argon2, aes-gcm, hmac, sha1, sha2 y subtle; desde el commit 4 también getrandom y base64ct, que ya estaban en `Cargo.lock`. subtle se adelanta al commit 4, para comparar el hash del token. En el commit 5 entra zeroize, que ya estaba en `Cargo.lock`, para borrar los secretos de la memoria.
 - **Funciones nuevas de sqlx:** `uuid` y `time`.
-- **Descartada:** totp-rs se usa solo como referencia, porque el TOTP es propio.
+- **Descartadas:** rand, porque getrandom ya da la semilla, los nonces, los tokens y los códigos; y totp-rs, que se usa solo como referencia, porque el TOTP es propio.
 
 ### Pruebas
 
@@ -1049,13 +1055,21 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
 - **Argon2id:** el hash empieza con `$argon2id$v=19$m=47104,t=1,p=1`; se vuelve a calcular si cambian los parámetros; un correo inexistente y una cuenta sin contraseña dan el mismo error que una contraseña mala, y también pasan por Argon2id.
 - **Correo en `login_attempts`:** mide 32 bytes; el mismo correo con otras mayúsculas da el mismo valor; con otra clave da otro valor; no coincide con el SHA-256 simple del correo.
 - **TOTP:**
-  - los vectores de RFC 6238 en SHA-1 (y en SHA-256, para probar la función);
-  - un código no sirve dos veces;
+  - los 10 vectores de HOTP de RFC 4226, apéndice D (6 dígitos), con el valor truncado y el código;
+  - los 6 vectores de RFC 6238, apéndice B, en SHA-1 con 8 dígitos, y también en SHA-256, para probar que la función recibe el algoritmo y los dígitos aunque Ateneo use SHA-1 y 6;
+  - un código no sirve dos veces, tampoco el que se usó para activarla;
   - funciona el margen de un intervalo y falla con dos;
   - Base32 da los vectores de RFC 4648;
   - la semilla tiene 160 bits y el enlace `otpauth://` tiene el formato esperado.
-- **Cifrado:** ida y vuelta, un byte cambiado da error, una semilla movida a otra cuenta da error, y una clave perdida da el aviso en `status`.
-- **Códigos de respaldo:** 10 con el formato `0000-0000`, guardados con Argon2id, de un solo uso, y generar otros anula los anteriores.
+- **Cifrado:** ida y vuelta, un byte cambiado da error, una semilla movida a otra cuenta da error, otra clave da error, y una clave perdida da el aviso en `status`.
+- **Códigos de respaldo:** 10 con el formato `L-0000-0000` y las letras de la A a la J, guardados con Argon2id, de un solo uso, y generar otros anula los anteriores. Cada intento calcula exactamente un Argon2id con el código correcto, con la letra equivocada, con la letra de uno usado, con la de una fila que no existe y con un número equivocado.
+- **Segundo paso:**
+  - el token vence a los 5 minutos, solo vale desde su red (sin IP, solo sin IP) y se borra al entrar;
+  - el quinto fallo borra el token, y 10 códigos equivocados en paralelo no pasan y lo dejan borrado;
+  - el mismo código TOTP o de respaldo en dos peticiones simultáneas abre una sola sesión;
+  - una cuenta desactivada o sin TOTP invalida el token, y la purga borra los vencidos.
+- **Cambios en la verificación:** sin contraseña reciente responden que hay que volver a autenticarse y no cambian nada; desactivar sin un código válido falla y cuenta como intento; ningún secreto aparece en `audit_log`.
+- **Secretos en `Debug`:** la clave, las semillas, los códigos y el token muestran `[REDACTED]`.
 - **Verificación obligatoria:**
   - un rol con `users.manage` pone `mfa_required_since`;
   - durante la gracia se entra con aviso;
