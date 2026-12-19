@@ -25,6 +25,7 @@ pub const ROLE_ASSIGN: &str = "role.assign";
 pub const ROLE_UNASSIGN: &str = "role.unassign";
 pub const USER_DISABLE: &str = "user.disable";
 pub const USER_ENABLE: &str = "user.enable";
+pub const ADMIN_CREATE: &str = "admin.create";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {

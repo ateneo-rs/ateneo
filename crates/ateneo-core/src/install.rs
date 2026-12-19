@@ -3,8 +3,11 @@
 
 use serde_json::json;
 use sqlx::PgPool;
+use sqlx::types::Uuid;
+use sqlx::types::time::OffsetDateTime;
 
 use crate::audit::{self, Entry};
+use crate::auth::admin::{self, Account, Outcome};
 use crate::settings::{self, SiteState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +36,19 @@ pub struct Install {
     pub timezone_pending: bool,
 }
 
-pub async fn save(pool: &PgPool, install: &Install) -> sqlx::Result<()> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Saved {
+    Installed,
+    WithAdmin { user_id: Uuid },
+    EmailTaken,
+}
+
+pub async fn save(
+    pool: &PgPool,
+    install: &Install,
+    admin: Option<&Account>,
+    now: OffsetDateTime,
+) -> sqlx::Result<Saved> {
     let mut tx = pool.begin().await?;
     settings::set(
         &mut *tx,
@@ -64,5 +79,14 @@ pub async fn save(pool: &PgPool, install: &Install) -> sqlx::Result<()> {
         })),
     )
     .await?;
-    tx.commit().await
+    let saved = match admin {
+        None => Saved::Installed,
+        Some(account) => match admin::insert(&mut tx, account, now).await? {
+            Outcome::Created { user_id, .. } => Saved::WithAdmin { user_id },
+            Outcome::EmailTaken => return Ok(Saved::EmailTaken),
+            Outcome::NotInstalled => return Err(sqlx::Error::RowNotFound),
+        },
+    };
+    tx.commit().await?;
+    Ok(saved)
 }

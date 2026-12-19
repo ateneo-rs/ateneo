@@ -10,6 +10,7 @@ use ateneo_core::db::{self, ConnectProblem, Incompatible};
 use ateneo_core::install::{self, DatabaseSource, Install};
 use ateneo_core::settings;
 use sqlx::PgPool;
+use sqlx::types::time::OffsetDateTime;
 
 use crate::exit::{Exit, Prompt, config_error, db_error, query_error};
 use crate::i18n::{t, tr};
@@ -681,8 +682,11 @@ async fn save(pool: &PgPool, answers: &Answers) -> sqlx::Result<()> {
             timezone: answers.timezone.clone(),
             timezone_pending: answers.timezone_pending,
         },
+        None,
+        OffsetDateTime::now_utc(),
     )
     .await
+    .map(|_| ())
 }
 
 fn failed() -> Result<(), Exit> {

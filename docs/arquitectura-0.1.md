@@ -755,8 +755,8 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 - **`ateneo admin create`:** usa las mismas preguntas y validaciones de `init`, con un resumen "¿Crear este super administrador?".
   - Si el correo ya existe, sugiere `admin reset`.
   - Si ya hay otros super admins, lo dice ("Ya hay 2 super administradores; esta será una cuenta de emergencia") y sigue.
-  - Si es la primera cuenta, el sitio pasa a `fresh`.
-  - Queda en la auditoría como `admin.create`, con actor consola.
+  - Si el sitio estaba en `install_incomplete`, pasa a `fresh`; una cuenta de emergencia no cambia un sitio que ya está en otro estado.
+  - Queda en la auditoría como `admin.create`, con actor consola. Solo guarda el id de la cuenta y cuántos super admins activos había; el correo y el nombre no, porque `audit_log` no se puede borrar.
   - En modo automático usa las tres `ATENEO_ADMIN_*`; si falta alguna, muestra la lista y los mensajes de ISE, WinRM y Git Bash.
 - **`ateneo admin reset [correo]`:** solo para super admins; a las demás cuentas las restablece un super admin desde el panel (paso 7).
   - Sin correo y con terminal, muestra la lista de super admins para elegir.
@@ -765,6 +765,11 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Como el super admin queda sin verificación en dos pasos, sus días de gracia vuelven a empezar (ver "Verificación en dos pasos obligatoria").
   - En modo automático pide el correo (como argumento o en `ATENEO_ADMIN_EMAIL`), `ATENEO_ADMIN_PASSWORD_FILE` y `--yes`, como `config set`.
   - Queda en la auditoría como `admin.reset`.
+- **En el núcleo** (`auth::admin`, commit 7a):
+  - `prepare` revisa el nombre (sin espacios al borde, de 1 a 200 caracteres y sin caracteres de control), el correo (sin espacios al borde, hasta 254 caracteres, una sola `@` y sin espacios ni caracteres de control; se guarda tal como se escribió) y la contraseña con `policy::check`, con el dominio, el nombre y el correo como contexto. Solo después calcula el hash.
+  - Ni la cuenta preparada ni los datos de entrada implementan `Debug`, así que la contraseña y su hash no se pueden imprimir por error.
+  - `create_super_admin` toma el mismo candado de los roles, crea la cuenta del personal con su correo principal (sin verificar, porque la consola no envía correos), le da el rol de super admin y empieza sus 7 días de gracia. Sin instalación responde `NotInstalled`, y con un correo repetido, sin distinguir mayúsculas, responde `EmailTaken` sin escribir nada.
+  - `install::save` recibe la cuenta opcional y guarda la instalación y la cuenta en la misma transacción; si el correo está repetido, no guarda nada.
 - **La contraseña sin terminal** solo se lee de `ATENEO_ADMIN_PASSWORD_FILE`, nunca de una variable ni de la línea de comandos. Del archivo solo se quita un salto de línea final (`\n` o `\r\n`).
 - **`ateneo status`:** agrega los super admins activos, cuántas cuentas que deben tener verificación en dos pasos la tienen (por ejemplo, "1 de 2"), cuántas están en días de gracia y cuántas ya los pasaron. Si no hay ningún super admin, avisa con "Ejecuta `ateneo admin create`".
 
@@ -1141,6 +1146,15 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - desactivar cierra todas las sesiones;
   - con la base caída, se niega;
   - cada cambio deja su fila en la auditoría, sin el token.
+- **Super admin desde la consola** (`tests/admin.rs` y `tests/install.rs`):
+  - crea la cuenta activa del personal, el correo principal sin verificar, el rol sin `assigned_by`, la fecha de la gracia y `admin.create` con actor consola;
+  - la primera cuenta deja `fresh`, la siguiente cuenta a los super admins activos (no a los desactivados) y una cuenta de emergencia no cambia un sitio publicado;
+  - un correo repetido con otras mayúsculas no escribe nada, y dos creaciones en paralelo con el mismo correo crean una sola cuenta;
+  - sin instalación no se crea nada;
+  - la cuenta nueva puede entrar con `auth::login`;
+  - `audit_log` no tiene la contraseña, el hash, el correo ni el nombre;
+  - los nombres y correos inválidos se rechazan, y la contraseña corta, larga, común o con el nombre, el correo, el dominio o "repositorio" también;
+  - `install::save` con cuenta deja `fresh` y las dos filas de auditoría, y con un correo repetido no guarda nada de la instalación.
 - **Auditoría:** cada operación deja su fila; ningún secreto aparece en `details`; UPDATE y DELETE en `audit_log` fallan.
 - **Consola automática** (`tests/cli.rs`):
   - `init` con las tres variables crea la cuenta y deja `fresh`;
@@ -1165,7 +1179,9 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
 6. En dos commits:
    - 6a. `feat(auth): add roles, permissions and delegation`
    - 6b. `feat(auth): require two-step verification for sensitive roles`, con los 15 minutos sin uso para las cuentas con permisos sensibles.
-7. `feat(cli): add admin create and the super admin questions in init`
+7. En dos commits:
+   - 7a. `feat(auth): add super admin creation to the core`, con `auth::admin` y la cuenta opcional en `install::save`.
+   - 7b. `feat(cli): add admin create and the super admin questions in init`
 8. `feat(cli): add admin reset`
 9. `feat(status): show super admins and two-step verification`
 10. `docs(architecture): mark step 3 as done`, después del CI en verde.

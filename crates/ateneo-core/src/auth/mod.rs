@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+pub mod admin;
 pub mod authz;
 pub mod challenge;
 pub mod common;
