@@ -686,12 +686,16 @@ fn open_to_other_users(path: &Path) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o644)).unwrap();
 }
 
+const DOWN_PASSWORD: &str = "pw-status-down-7Qz3";
+
 #[test]
 fn status_reports_a_failed_connection() {
     let path = temp_path("status-down");
     fs::write(
         &path,
-        "domain = \"demo.edu\"\n[database]\nurl = \"postgres://nadie:clave@127.0.0.1:1/ninguna\"\n",
+        format!(
+            "domain = \"demo.edu\"\n[database]\nurl = \"postgres://nadie:{DOWN_PASSWORD}@127.0.0.1:1/ninguna\"\n"
+        ),
     )
     .unwrap();
 
@@ -702,13 +706,17 @@ fn status_reports_a_failed_connection() {
     assert!(text.contains("Conexión: falló"));
     assert!(text.contains("No hay un servidor PostgreSQL en esa dirección."));
     assert!(!text.contains("Detalle técnico"));
-    assert!(!text.contains("clave"));
 
     let verbose = ateneo(Some(&path), &["status", "--verbose"]);
     assert!(stdout(&verbose).contains("Detalle técnico"));
 
     let before = ateneo(Some(&path), &["--verbose", "status"]);
     assert!(stdout(&before).contains("Detalle técnico"));
+
+    for run in [&output, &verbose, &before] {
+        let shown = format!("{}{}", stdout(run), stderr(run));
+        assert!(!shown.contains(DOWN_PASSWORD), "{shown}");
+    }
     fs::remove_file(&path).unwrap();
 }
 
