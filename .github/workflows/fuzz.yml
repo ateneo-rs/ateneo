@@ -38,6 +38,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: fuzz
+      - name: Check the fuzz lock file
+        run: cargo fetch --locked --manifest-path fuzz/Cargo.toml
       - name: Install cargo-fuzz
         run: cargo install cargo-fuzz --version 0.13.2 --locked
       - name: Restore corpus
@@ -76,6 +78,7 @@ jobs:
   deny:
     name: cargo-deny (fuzz)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

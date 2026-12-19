@@ -361,7 +361,8 @@ Lo que hace el paso A3, en `.github/workflows/ci.yml`:
 - **reglas del proyecto:** `scripts/check-spdx.sh` revisa el encabezado en los archivos de código (Rust, TOML, SQL, Fluent, YAML, scripts y, cuando existan, los del panel y las plantillas). Los Markdown, JSON, `Cargo.lock` y `LICENSE` quedan fuera. `scripts/check-commits.sh` revisa Conventional Commits y la firma DCO del autor solo en los commits nuevos de cada push o pull request. Los tres primeros commits del repositorio son anteriores a la regla y no se revisan.
 - **panel, paquete y consola** se agregan cuando existan el panel (paso 7), `.sqlx/` y la detección de terminal (A5).
 - **fuzz y zap** se agregan en los pasos S3 y S4 de la etapa de seguridad (ver "Seguridad (etapa S)").
-- **En todos los trabajos:** cargo corre con `--locked`, para que el CI falle si `Cargo.lock` no coincide en vez de resolver otras versiones, y `actions/checkout` usa `persist-credentials: false`, porque ningún paso necesita el token de GitHub después de bajar el código. La excepción es `cargo fuzz run`, que no acepta `--locked`.
+- **En todos los trabajos:** cargo corre con `--locked`, para que el CI falle si `Cargo.lock` no coincide en vez de resolver otras versiones, y `actions/checkout` usa `persist-credentials: false`, porque ningún paso necesita el token de GitHub después de bajar el código. `cargo fuzz run` no acepta `--locked`, así que el trabajo de fuzz revisa antes `fuzz/Cargo.lock` con `cargo fetch --locked`.
+- **Tiempo máximo por trabajo** (`timeout-minutes`), para que un trabajo colgado no siga hasta el límite de 6 horas de GitHub: 10 minutos para reglas del proyecto, 15 para deny, 30 para fmt y clippy, test en Linux y consola en Linux, y 45 para test y consola en Windows y macOS.
 - **Dependabot:** revisa cargo, npm y GitHub Actions cada lunes, con `cooldown` de 7 días (`default-days: 7`): no propone versiones publicadas hace menos de 7 días. La espera no se aplica a las actualizaciones de seguridad.
 
 ### `deny.toml`
@@ -478,10 +479,11 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
   - corre en cada push a `main`, en cada pull request, los domingos a las 03:00 UTC y a mano (`workflow_dispatch`), con permiso solo de lectura;
   - un trabajo por objetivo (`config_toml`, `config_set` y `database_url`) en `ubuntu-24.04`, con 45 minutos como máximo;
   - nightly con fecha fija (`nightly-2026-11-15`) y `cargo install cargo-fuzz --version 0.13.2 --locked`;
+  - antes de instalar cargo-fuzz, `cargo fetch --locked --manifest-path fuzz/Cargo.toml` revisa que `fuzz/Cargo.lock` coincida con `fuzz/Cargo.toml`, porque `cargo fuzz run` no acepta `--locked`;
   - 60 segundos por objetivo en push, pull request y lanzamiento a mano, y 1800 en la pasada del domingo, con `fuzz/config.dict`, 10 segundos como máximo por entrada y 2048 MB de memoria;
   - el corpus de cada objetivo (`fuzz/corpus/<objetivo>`) se restaura de la caché del CI, la carpeta se crea si no existe para que la primera ejecución sin caché no falle, y se vuelve a guardar aunque el fuzzing falle; las regresiones de `crates/ateneo-core/tests/fuzz_regressions/<objetivo>` se agregan como corpus de solo lectura cuando la carpeta existe;
   - si aparece un fallo, `fuzz/artifacts/<objetivo>` se sube como artefacto y se guarda 30 días;
-  - un trabajo aparte corre cargo-deny sobre `fuzz/Cargo.toml` con el mismo `deny.toml`;
+  - un trabajo aparte corre cargo-deny sobre `fuzz/Cargo.toml` con el mismo `deny.toml`, con 15 minutos como máximo;
   - todas las acciones van fijadas por SHA completo, con su versión en comentario, y `actions/checkout` no guarda el token (`persist-credentials: false`).
 - **Pasada semanal y repositorios sin actividad:** GitHub desactiva los workflows programados cuando el repositorio pasa 60 días sin actividad. Si eso pasa, la pasada del domingo se vuelve a activar desde la pestaña Actions.
 - **Nunca en el equipo de desarrollo:** nightly y cargo-fuzz solo se instalan en el CI, nunca en el equipo del responsable del proyecto. Los ejecutables de fuzzing se parecen a lo que buscan los antivirus, y las pasadas largas ocupan el equipo.
