@@ -815,6 +815,13 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Durante la gracia, la persona entra normalmente y ve el aviso "Activa la verificación en dos pasos. Te quedan N días".
   - Cuando se terminan, la sesión solo permite activarla y salir. Todo lo demás responde "Primero activa la verificación en dos pasos".
   - Si la cuenta deja de necesitarla, la fecha se borra, y la verificación sigue activa si la persona la había activado.
+- **Cómo se calcula** (`auth::mfa`, commit 6b):
+  - si la cuenta la necesita se decide siempre con sus roles actuales; la fecha solo marca desde cuándo corre la gracia;
+  - dar o quitar un rol, y cambiar los permisos de un rol, vuelve a calcular la fecha en la misma transacción; un segundo rol sensible no la reinicia;
+  - si una cuenta la necesita y no tiene fecha (por ejemplo, un rol dado por SQL directo), el primer acceso guarda ese momento como fecha, así que la gracia siempre corre;
+  - una fecha en el futuro (reloj del servidor adelantado y luego corregido) vuelve al momento actual en el siguiente acceso, y los días restantes nunca pasan de 7;
+  - solo cuenta un TOTP confirmado: una semilla pendiente de `begin` no la cumple.
+- **Bloqueo:** pasada la gracia sin TOTP confirmado, toda comprobación de permisos responde `TwoFactorRequired` y queda en la auditoría como `authz.denied` con el motivo `two_factor_required`. Activar la verificación (`begin` y `confirm`) y salir no piden permisos, así que siguen funcionando. Si una cuenta que la necesita la desactiva después de su gracia, queda bloqueada al instante; solo `admin reset` vuelve a empezar la gracia.
 - **Por qué 7 días:** alcanza para que alguien que recibe un rol nuevo instale una app de autenticación sin quedar afuera. Es corto para que una cuenta con permisos de administración no pase mucho tiempo sin segundo factor. `status` y la página de estado muestran quién está en gracia y quién ya la pasó.
 - **Cómo cumple 6.3.3:** el control pide autenticación multifactor para entrar, y permite relajarlo "con una justificación documentada y un conjunto completo de controles que compensen". Ateneo lo cumple así:
   - las cuentas que pueden cambiar usuarios, roles, seguridad, configuración o respaldos no pueden trabajar sin segundo factor pasados los 7 días;
@@ -840,10 +847,10 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 
   | Cuentas | Sin uso | Máximo | Por qué | Desde |
   |---|---|---|---|---|
-  | Con permisos sensibles: super admin y quienes tengan `users.manage`, `roles.manage`, `security.manage`, `settings.manage` o `backups.manage` (las mismas del 2FA obligatorio) | 15 minutos | 12 horas | Nivel AAL3 de NIST SP 800-63B-4: 15 minutos sin uso y 12 horas como máximo | Commit 6, con los roles |
+  | Con permisos sensibles: super admin y quienes tengan `users.manage`, `roles.manage`, `security.manage`, `settings.manage` o `backups.manage` (las mismas del 2FA obligatorio) | 15 minutos | 12 horas | Nivel AAL3 de NIST SP 800-63B-4: 15 minutos sin uso y 12 horas como máximo | Commit 6b |
   | Todas las demás | 30 minutos | 12 horas | Rango de OWASP (Session Management Cheat Sheet) para aplicaciones de menor riesgo, de 15 a 30 minutos. NIST AAL2 permite hasta 1 hora | Commit 4 |
 
-  La sesión se cierra al pasar el tiempo sin uso, o a las 12 horas aunque se use. `last_seen_at` se escribe como mucho una vez por minuto, para no escribir en la base en cada visita; por eso la sesión puede cerrarse hasta un minuto antes del tiempo exacto, nunca después.
+  El tiempo sin uso se decide en cada comprobación con los roles actuales, así que recibir un rol sensible a mitad de una sesión aplica los 15 minutos desde la siguiente petición. La sesión se cierra al pasar el tiempo sin uso, o a las 12 horas aunque se use. `last_seen_at` se escribe como mucho una vez por minuto, para no escribir en la base en cada visita; por eso la sesión puede cerrarse hasta un minuto antes del tiempo exacto, nunca después.
 - **Aviso antes de cerrar (paso 7):** 1 minuto antes de cerrar por inactividad, el panel muestra un aviso con la opción de seguir. Mientras la persona escribe en un formulario, la página avisa al servidor que sigue activa, para no perder lo que está escribiendo.
 - **Sesiones a la vez:** 5 por cuenta. Al abrir la sexta se cierra la más antigua, y queda anotado. Las funciones que crean, reemplazan o cierran todas las sesiones reciben una transacción, y crear bloquea la fila de la cuenta, así que dos inicios a la vez no pueden pasar el límite.
 - **Token nuevo** al entrar y al volver a autenticarse; el anterior se cierra.
@@ -1005,7 +1012,7 @@ Estados:
 | 7.2.2 | 1 | Cumple | Tokens de referencia nuevos en cada sesión |
 | 7.2.3 | 1 | Cumple | 256 bits |
 | 7.2.4 | 1 | Cumple | Token nuevo al entrar y al volver a autenticarse |
-| 7.3.1 | 2 | Cumple | 30 minutos sin uso; 15 para las cuentas con permisos sensibles desde el commit 6 |
+| 7.3.1 | 2 | Cumple | 30 minutos sin uso; 15 para las cuentas con permisos sensibles desde el commit 6b |
 | 7.3.2 | 2 | Cumple | 12 horas como máximo |
 | 7.4.1 | 1 | Cumple | `revoked_at` |
 | 7.4.2 | 1 | Cumple | Desactivar cierra todas las sesiones |
@@ -1089,16 +1096,22 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - una cuenta desactivada o sin TOTP invalida el token, y la purga borra los vencidos.
 - **Cambios en la verificación:** sin contraseña reciente responden que hay que volver a autenticarse y no cambian nada; desactivar sin un código válido falla y cuenta como intento; ningún secreto aparece en `audit_log`.
 - **Secretos en `Debug`:** la clave, las semillas, los códigos y el token muestran `[REDACTED]`.
-- **Verificación obligatoria:**
-  - un rol con `users.manage` pone `mfa_required_since`;
-  - durante la gracia se entra con aviso;
-  - después de 7 días la sesión solo permite activarla o salir;
-  - perder el permiso borra la fecha;
-  - `admin reset` la vuelve a empezar.
+- **Verificación obligatoria** (`tests/mfa_required.rs`):
+  - dar un rol con `users.manage` o el de super admin pone `mfa_required_since`, y un rol sin permisos sensibles no;
+  - agregar `users.manage` a un rol la pone a todos los que lo tienen, y un segundo rol sensible no la reinicia;
+  - durante la gracia se entra, con 7 días restantes el primer día y 1 el último;
+  - a los 7 días, comprobar permisos y cambiar roles responden `TwoFactorRequired`, queda `two_factor_required` en la auditoría y salir funciona;
+  - `begin` sin `confirm` no desbloquea, y confirmar sí;
+  - desactivarla después de la gracia bloquea al instante;
+  - perder el permiso (quitar el rol o cambiar sus permisos) borra la fecha, y el TOTP sigue activo;
+  - una cuenta sin permisos sensibles nunca se bloquea;
+  - un rol sensible dado por SQL directo, sin fecha, empieza la gracia en el primer acceso y bloquea a los 7 días de ese acceso;
+  - una fecha 30 días en el futuro vuelve al momento actual, con 7 días restantes;
+  - `admin reset` la vuelve a empezar (commit 8).
 - **Sesiones (con reloj simulado):**
   - en la base solo hay hashes;
   - sigue a los 29 minutos sin uso y vence a los 31, y vence a las 12 horas aunque se use;
-  - con permisos sensibles, vence a los 16 minutos sin uso (commit 6);
+  - con permisos sensibles (super admin, o un rol con `security.manage`), sigue a los 14 minutos sin uso y vence a los 16 (commit 6b); un rol sensible dado a mitad de la sesión aplica los 15 minutos, y una sesión nueva cierra como vencidas las sensibles sin uso;
   - salir funciona y desactivar cierra todo;
   - la sexta sesión cierra la más antigua;
   - volver a autenticarse cambia el token;

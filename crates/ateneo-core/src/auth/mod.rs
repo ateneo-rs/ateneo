@@ -8,6 +8,7 @@ pub mod context;
 pub mod hashing;
 pub mod keys;
 pub mod login;
+pub mod mfa;
 pub mod permission;
 pub mod policy;
 pub mod recovery;

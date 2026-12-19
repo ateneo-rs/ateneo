@@ -12,10 +12,12 @@ use subtle::ConstantTimeEq;
 
 use super::AuthError;
 use super::challenge;
+use super::mfa;
 use super::token::Token;
 use crate::audit::{self, Actor, Entry};
 
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub const SENSITIVE_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub const MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
 pub const TOUCH_INTERVAL: Duration = Duration::from_secs(60);
 pub const REAUTH_WINDOW: Duration = Duration::from_secs(5 * 60);
@@ -112,6 +114,7 @@ pub struct Session {
     pub authenticated_at: OffsetDateTime,
     pub last_seen_at: OffsetDateTime,
     pub expires_at: OffsetDateTime,
+    pub idle_timeout: Duration,
 }
 
 impl Session {
@@ -120,8 +123,19 @@ impl Session {
     }
 
     fn expired(&self, now: OffsetDateTime) -> bool {
-        now >= self.expires_at || now >= self.last_seen_at + IDLE_TIMEOUT
+        now >= self.expires_at || now >= self.last_seen_at + self.idle_timeout
     }
+}
+
+pub async fn idle_timeout<'e>(
+    executor: impl PgExecutor<'e>,
+    user_id: Uuid,
+) -> sqlx::Result<Duration> {
+    Ok(if mfa::is_sensitive(executor, user_id).await? {
+        SENSITIVE_IDLE_TIMEOUT
+    } else {
+        IDLE_TIMEOUT
+    })
 }
 
 type FoundRow = (
@@ -147,10 +161,11 @@ pub async fn create(
         .bind(user_id)
         .execute(&mut **tx)
         .await?;
+    let idle = idle_timeout(&mut **tx, user_id).await?;
     sqlx::query(EXPIRE_USER_SQL)
         .bind(user_id)
         .bind(now)
-        .bind(now - IDLE_TIMEOUT)
+        .bind(now - idle)
         .execute(&mut **tx)
         .await?;
     let open: Vec<Uuid> = sqlx::query_scalar(OPEN_SQL)
@@ -231,6 +246,7 @@ pub async fn check(
         authenticated_at,
         last_seen_at,
         expires_at,
+        idle_timeout: idle_timeout(pool, user_id).await?,
     };
     if session.expired(now) {
         sqlx::query(REVOKE_ONE_SQL)

@@ -4,7 +4,7 @@
 use std::net::{IpAddr, Ipv4Addr};
 use std::time::Duration;
 
-use ateneo_core::auth::session::{self, Client, NewSession, RevokeReason};
+use ateneo_core::auth::session::{self, Client, NewSession, RevokeReason, SENSITIVE_IDLE_TIMEOUT};
 use ateneo_core::auth::token::{TOKEN_TEXT_LEN, Token};
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -405,4 +405,106 @@ async fn old_sessions_and_attempts_are_purged_after_ninety_days(pool: PgPool) {
     assert!(!left.contains(&closed_long_ago.id));
     assert!(!left.contains(&expired_long_ago.id));
     assert!(!left.contains(&idle_past_cutoff.id));
+}
+
+async fn give_role(pool: &PgPool, user_id: Uuid, key: &str) {
+    sqlx::query(
+        "INSERT INTO role_assignments (user_id, role_id) \
+         SELECT $1, id FROM roles WHERE key = $2",
+    )
+    .bind(user_id)
+    .bind(key)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn give_custom_role(pool: &PgPool, user_id: Uuid, permission: &str) {
+    let role_id: Uuid =
+        sqlx::query_scalar("INSERT INTO roles (name) VALUES ('Seguridad') RETURNING id")
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO role_permissions (role_id, permission) VALUES ($1, $2)")
+        .bind(role_id)
+        .bind(permission)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO role_assignments (user_id, role_id) VALUES ($1, $2)")
+        .bind(user_id)
+        .bind(role_id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn assert_fifteen_minutes(pool: &PgPool, user_id: Uuid) {
+    let kept = open(pool, user_id, at(0)).await;
+    let lost = open(pool, user_id, at(0)).await;
+
+    let found = session::check(pool, &kept.token.to_text(), at(14 * MINUTE))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.id, kept.id);
+    assert_eq!(found.idle_timeout, SENSITIVE_IDLE_TIMEOUT);
+
+    let gone = session::check(pool, &lost.token.to_text(), at(16 * MINUTE))
+        .await
+        .unwrap();
+    assert!(gone.is_none());
+    assert_eq!(reason(pool, lost.id).await.as_deref(), Some("expired"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn super_admin_sessions_close_after_fifteen_minutes_without_use(pool: PgPool) {
+    let user_id = setup(&pool).await;
+    give_role(&pool, user_id, "super_admin").await;
+    assert_fifteen_minutes(&pool, user_id).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn sensitive_permissions_close_sessions_after_fifteen_minutes(pool: PgPool) {
+    let user_id = setup(&pool).await;
+    give_custom_role(&pool, user_id, "security.manage").await;
+    assert_fifteen_minutes(&pool, user_id).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn other_roles_keep_thirty_minutes(pool: PgPool) {
+    let user_id = setup(&pool).await;
+    give_role(&pool, user_id, "depositor").await;
+    let new = open(&pool, user_id, at(0)).await;
+    let found = session::check(&pool, &new.token.to_text(), at(29 * MINUTE))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.idle_timeout, session::IDLE_TIMEOUT);
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_sensitive_role_given_mid_session_applies_fifteen_minutes(pool: PgPool) {
+    let user_id = setup(&pool).await;
+    let new = open(&pool, user_id, at(0)).await;
+    let text = new.token.to_text();
+    assert!(
+        session::check(&pool, &text, at(10 * MINUTE))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    give_role(&pool, user_id, "admin").await;
+    let gone = session::check(&pool, &text, at(26 * MINUTE)).await.unwrap();
+    assert!(gone.is_none());
+    assert_eq!(reason(&pool, new.id).await.as_deref(), Some("expired"));
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_new_session_closes_idle_sensitive_ones_as_expired(pool: PgPool) {
+    let user_id = setup(&pool).await;
+    give_role(&pool, user_id, "super_admin").await;
+    let idle = open(&pool, user_id, at(0)).await;
+    open(&pool, user_id, at(20 * MINUTE)).await;
+    assert_eq!(reason(&pool, idle.id).await.as_deref(), Some("expired"));
 }

@@ -118,6 +118,7 @@ async fn allowed(pool: &PgPool, token: &str, permission: Permission) -> bool {
         Check::Allowed(_) => true,
         Check::Denied => false,
         Check::InvalidSession => panic!("expected a valid session"),
+        Check::TwoFactorRequired => panic!("expected no two-step block"),
     }
 }
 

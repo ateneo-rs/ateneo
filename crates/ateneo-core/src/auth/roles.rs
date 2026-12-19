@@ -12,6 +12,7 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use super::AuthError;
 use super::authz::{self, DenyReason, Principal, SUPER_ADMIN_ROLE};
 use super::challenge;
+use super::mfa;
 use super::permission::Permission;
 use super::session::{self, RevokeReason};
 use crate::audit::{self, Actor, Entry};
@@ -75,6 +76,7 @@ pub enum RoleOutcome<T> {
     InvalidName,
     NameTaken,
     LastSuperAdmin,
+    TwoFactorRequired,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,8 +121,9 @@ pub async fn create_role(
     ip: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<RoleOutcome<Uuid>, AuthError> {
-    let Some((mut tx, actor)) = start(pool, token_text, now).await? else {
-        return Ok(RoleOutcome::InvalidSession);
+    let (mut tx, actor) = match start(pool, token_text, CREATE, ip, now).await? {
+        Ok(acting) => acting,
+        Err(outcome) => return Ok(outcome),
     };
     if !actor.has(Permission::RolesManage) {
         return deny(tx, &actor, CREATE, DenyReason::MissingPermission, ip).await;
@@ -155,8 +158,9 @@ pub async fn update_role(
     ip: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<RoleOutcome<()>, AuthError> {
-    let Some((mut tx, actor)) = start(pool, token_text, now).await? else {
-        return Ok(RoleOutcome::InvalidSession);
+    let (mut tx, actor) = match start(pool, token_text, UPDATE, ip, now).await? {
+        Ok(acting) => acting,
+        Err(outcome) => return Ok(outcome),
     };
     if !actor.has(Permission::RolesManage) {
         return deny(tx, &actor, UPDATE, DenyReason::MissingPermission, ip).await;
@@ -181,6 +185,7 @@ pub async fn update_role(
         .execute(&mut *tx)
         .await?;
     store_permissions(&mut tx, role_id, &wanted).await?;
+    mfa::recompute_role(&mut tx, role_id, now).await?;
     let added: BTreeSet<Permission> = wanted.difference(&current).copied().collect();
     let removed: BTreeSet<Permission> = current.difference(&wanted).copied().collect();
     let details = json!({
@@ -200,8 +205,9 @@ pub async fn delete_role(
     ip: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<RoleOutcome<()>, AuthError> {
-    let Some((mut tx, actor)) = start(pool, token_text, now).await? else {
-        return Ok(RoleOutcome::InvalidSession);
+    let (mut tx, actor) = match start(pool, token_text, DELETE, ip, now).await? {
+        Ok(acting) => acting,
+        Err(outcome) => return Ok(outcome),
     };
     if !actor.has(Permission::RolesManage) {
         return deny(tx, &actor, DELETE, DenyReason::MissingPermission, ip).await;
@@ -241,8 +247,9 @@ pub async fn assign(
     ip: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<RoleOutcome<()>, AuthError> {
-    let Some((mut tx, actor)) = start(pool, token_text, now).await? else {
-        return Ok(RoleOutcome::InvalidSession);
+    let (mut tx, actor) = match start(pool, token_text, ASSIGN, ip, now).await? {
+        Ok(acting) => acting,
+        Err(outcome) => return Ok(outcome),
     };
     if !actor.has(Permission::UsersManage) {
         return deny(tx, &actor, ASSIGN, DenyReason::MissingPermission, ip).await;
@@ -269,6 +276,7 @@ pub async fn assign(
     if inserted.rows_affected() == 0 {
         return Ok(RoleOutcome::Unchanged);
     }
+    mfa::recompute(&mut tx, user_id, now).await?;
     let details = json!({ "role_id": role_id.to_string(), "role": role.name });
     record(&mut tx, &actor, ASSIGN, ("user", user_id), details, ip).await?;
     tx.commit().await?;
@@ -283,8 +291,9 @@ pub async fn unassign(
     ip: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<RoleOutcome<()>, AuthError> {
-    let Some((mut tx, actor)) = start(pool, token_text, now).await? else {
-        return Ok(RoleOutcome::InvalidSession);
+    let (mut tx, actor) = match start(pool, token_text, UNASSIGN, ip, now).await? {
+        Ok(acting) => acting,
+        Err(outcome) => return Ok(outcome),
     };
     if !actor.has(Permission::UsersManage) {
         return deny(tx, &actor, UNASSIGN, DenyReason::MissingPermission, ip).await;
@@ -309,6 +318,7 @@ pub async fn unassign(
     if removed.rows_affected() == 0 {
         return Ok(RoleOutcome::Unchanged);
     }
+    mfa::recompute(&mut tx, user_id, now).await?;
     let details = json!({ "role_id": role_id.to_string(), "role": role.name });
     record(&mut tx, &actor, UNASSIGN, ("user", user_id), details, ip).await?;
     tx.commit().await?;
@@ -327,8 +337,9 @@ pub async fn set_status(
         AccountStatus::Active => ENABLE,
         AccountStatus::Disabled => DISABLE,
     };
-    let Some((mut tx, actor)) = start(pool, token_text, now).await? else {
-        return Ok(RoleOutcome::InvalidSession);
+    let (mut tx, actor) = match start(pool, token_text, operation, ip, now).await? {
+        Ok(acting) => acting,
+        Err(outcome) => return Ok(outcome),
     };
     if !actor.has(Permission::UsersManage) {
         return deny(tx, &actor, operation, DenyReason::MissingPermission, ip).await;
@@ -373,23 +384,30 @@ pub async fn set_status(
     Ok(RoleOutcome::Done(()))
 }
 
-async fn start(
+async fn start<T>(
     pool: &PgPool,
     token_text: &str,
+    operation: Operation,
+    ip: Option<IpAddr>,
     now: OffsetDateTime,
-) -> Result<Option<Acting>, AuthError> {
+) -> Result<Result<Acting, RoleOutcome<T>>, AuthError> {
     let Some(session) = session::check(pool, token_text, now).await? else {
-        return Ok(None);
+        return Ok(Err(RoleOutcome::InvalidSession));
     };
+    mfa::start_grace(pool, session.user_id, now).await?;
     let mut tx = pool.begin().await?;
     sqlx::query(LOCK_SQL)
         .bind(ROLES_LOCK_NAMESPACE)
         .execute(&mut *tx)
         .await?;
     let Some(actor) = authz::load(&mut tx, session.user_id).await? else {
-        return Ok(None);
+        return Ok(Err(RoleOutcome::InvalidSession));
     };
-    Ok(Some((tx, actor)))
+    if mfa::state(&mut tx, &actor, now).await? == mfa::State::Overdue {
+        let reason = DenyReason::TwoFactorRequired;
+        return deny(tx, &actor, operation, reason, ip).await.map(Err);
+    }
+    Ok(Ok((tx, actor)))
 }
 
 async fn deny<T>(
@@ -401,7 +419,10 @@ async fn deny<T>(
 ) -> Result<RoleOutcome<T>, AuthError> {
     authz::record_denied(&mut *tx, actor.user_id, action, permission, reason, ip).await?;
     tx.commit().await?;
-    Ok(RoleOutcome::Denied)
+    Ok(match reason {
+        DenyReason::TwoFactorRequired => RoleOutcome::TwoFactorRequired,
+        _ => RoleOutcome::Denied,
+    })
 }
 
 async fn role_refusal(

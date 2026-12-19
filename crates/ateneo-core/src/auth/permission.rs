@@ -37,6 +37,18 @@ impl Permission {
         Self::ModulesManage,
     ];
 
+    pub const SENSITIVE: [Self; 5] = [
+        Self::UsersManage,
+        Self::RolesManage,
+        Self::SecurityManage,
+        Self::SettingsManage,
+        Self::BackupsManage,
+    ];
+
+    pub fn is_sensitive(self) -> bool {
+        Self::SENSITIVE.contains(&self)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::SystemStatusView => "system.status.view",

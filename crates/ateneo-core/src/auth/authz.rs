@@ -10,6 +10,7 @@ use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 
 use super::AuthError;
+use super::mfa;
 use super::permission::Permission;
 use super::session;
 use crate::audit::{self, Actor, Entry};
@@ -47,6 +48,7 @@ pub enum DenyReason {
     MissingPermission,
     GrantsMore,
     SuperAdminOnly,
+    TwoFactorRequired,
 }
 
 impl DenyReason {
@@ -55,6 +57,7 @@ impl DenyReason {
             Self::MissingPermission => "missing_permission",
             Self::GrantsMore => "grants_more",
             Self::SuperAdminOnly => "super_admin_only",
+            Self::TwoFactorRequired => "two_factor_required",
         }
     }
 }
@@ -64,6 +67,7 @@ pub enum Check {
     Allowed(Principal),
     InvalidSession,
     Denied,
+    TwoFactorRequired,
 }
 
 pub async fn grants(conn: &mut PgConnection, user_id: Uuid) -> sqlx::Result<Principal> {
@@ -108,22 +112,28 @@ pub async fn check(
         return Ok(Check::InvalidSession);
     };
     let mut conn = pool.acquire().await?;
+    mfa::start_grace(&mut *conn, session.user_id, now).await?;
     let Some(principal) = load(&mut conn, session.user_id).await? else {
         return Ok(Check::InvalidSession);
     };
-    if principal.has(permission) {
+    let overdue = mfa::state(&mut conn, &principal, now).await? == mfa::State::Overdue;
+    let (reason, outcome) = if overdue {
+        (DenyReason::TwoFactorRequired, Check::TwoFactorRequired)
+    } else if principal.has(permission) {
         return Ok(Check::Allowed(principal));
-    }
+    } else {
+        (DenyReason::MissingPermission, Check::Denied)
+    };
     record_denied(
         &mut *conn,
         principal.user_id,
         operation,
         permission,
-        DenyReason::MissingPermission,
+        reason,
         ip,
     )
     .await?;
-    Ok(Check::Denied)
+    Ok(outcome)
 }
 
 pub async fn record_denied<'e>(
