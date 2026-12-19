@@ -1,14 +1,17 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+pub mod authz;
 pub mod challenge;
 pub mod common;
 pub mod context;
 pub mod hashing;
 pub mod keys;
 pub mod login;
+pub mod permission;
 pub mod policy;
 pub mod recovery;
+pub mod roles;
 pub mod seal;
 pub mod session;
 pub mod throttle;

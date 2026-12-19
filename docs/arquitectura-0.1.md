@@ -884,14 +884,28 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - **revisor:** `items.review` e `items.publish`;
   - **editor de metadatos:** `items.edit_metadata`.
 
-  Los roles personalizados se arman permiso por permiso.
+  Los roles personalizados se arman permiso por permiso. Los predefinidos tienen sus permisos fijos en la 0.1: no se editan, y sirven como base para armar un rol propio.
+- **Qué permiso pide cada operación** (`auth::roles`):
+
+  | Operación | Permiso |
+  |---|---|
+  | Crear, editar y borrar roles personalizados | `roles.manage` |
+  | Dar y quitar roles | `users.manage` |
+  | Desactivar y volver a activar cuentas | `users.manage` |
+
+  Así, el rol "administrador" puede dar roles, pero no diseñarlos.
 - **Reglas:**
   - cada operación del núcleo recibe a quien la hace y comprueba el permiso en el servidor; el panel solo esconde menús;
-  - nadie da un permiso que no tiene;
+  - nadie da un permiso que no tiene: los permisos de un rol que se crea o se da deben estar entre los de quien lo hace;
+  - editar, quitar o borrar un rol exige también tener todos sus permisos, para que nadie le quite poderes a alguien que tiene más;
   - solo un super admin da el rol de super admin o modifica a otro super admin;
   - nunca se puede quitar el rol ni desactivar al último super admin activo;
+  - las operaciones sobre roles y cuentas toman un candado de PostgreSQL propio (`pg_advisory_xact_lock` con un espacio distinto del de los inicios de sesión), así que dos cambios simultáneos no pueden dejar el sistema sin super admin;
+  - desactivar una cuenta cierra todas sus sesiones y borra sus tokens del segundo paso en la misma transacción;
+  - un rol en uso no se puede borrar, y los lectores no reciben roles;
+  - un permiso desconocido en la base (por ejemplo, de una versión más nueva) no da nada;
   - si la comprobación falla (por ejemplo, porque la base no responde), se niega;
-  - cada negación queda en la auditoría como `authz.denied`.
+  - cada negación queda en la auditoría como `authz.denied`, con la operación, el permiso y el motivo (`missing_permission`, `grants_more` o `super_admin_only`).
 - **Por campo:** el hash de la contraseña y la semilla TOTP nunca salen del núcleo. Datos, correo, roles y estado de una cuenta se cambian con funciones separadas, cada una con su permiso.
 
 ### Tablas
@@ -934,7 +948,8 @@ No se usa MD5 para nada, y no se derivan claves de contraseñas.
   - `auth.2fa.enable`, `auth.2fa.disable` (con el factor que lo confirmó), `auth.recovery_code.used` (con la letra y cuántos quedan) y `auth.recovery_codes.regenerate`;
   - `auth.password.change`;
   - `admin.create` y `admin.reset`;
-  - `user.create`, `user.disable` y `role.assign`;
+  - `user.create`, `user.disable` y `user.enable`;
+  - `role.create`, `role.update` (con los permisos agregados y quitados), `role.delete`, `role.assign` y `role.unassign`;
   - `authz.denied`.
 - **Nunca se guardan** contraseñas, códigos, semillas ni tokens. En `login_attempts` el correo se guarda como HMAC-SHA256 con la clave de la instalación, nunca en claro. Los nombres con caracteres de control se rechazan al crearlos, y la consola escapa lo que muestra.
 - **Sin cambios:** un disparador rechaza UPDATE y DELETE en `audit_log`. Límite: el dueño de la base puede quitar el disparador; eso se anota en `docs/asvs-0.1.md`.
@@ -1101,13 +1116,18 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - 50 fallos con correos inventados no agregan nada a `audit_log`;
   - 10 intentos en paralelo no pasan el límite;
   - cada caso de fallo calcula exactamente un Argon2id.
-- **Roles:**
-  - el super admin puede todo;
-  - un rol personalizado solo hace lo suyo;
-  - nadie da permisos que no tiene;
-  - solo un super admin da ese rol;
-  - el último super admin no se puede quitar;
-  - con la base caída, se niega.
+- **Roles** (`tests/roles.rs`):
+  - el catálogo coincide con el formato de la base, y los permisos sembrados están todos en el catálogo;
+  - el super admin puede todo, un rol personalizado solo hace lo suyo y una cuenta sin roles no puede nada;
+  - nadie da permisos que no tiene: al crear, editar y dar un rol, y tampoco quita ni borra un rol con permisos que no tiene;
+  - solo un super admin da ese rol, se lo quita a otro, le da otro rol o lo desactiva;
+  - al último super admin activo no se le puede quitar el rol ni desactivar, tampoco si el otro super admin está desactivado, y 10 quitas en paralelo entre dos super admins dejan exactamente uno;
+  - los roles predefinidos no se editan ni se borran, y un rol en uso no se borra;
+  - los nombres vacíos, con caracteres de control o de más de 100 caracteres se rechazan, y un nombre repetido sin distinguir mayúsculas también;
+  - un lector no recibe roles;
+  - desactivar cierra todas las sesiones;
+  - con la base caída, se niega;
+  - cada cambio deja su fila en la auditoría, sin el token.
 - **Auditoría:** cada operación deja su fila; ningún secreto aparece en `details`; UPDATE y DELETE en `audit_log` fallan.
 - **Consola automática** (`tests/cli.rs`):
   - `init` con las tres variables crea la cuenta y deja `fresh`;
@@ -1129,7 +1149,9 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
 3. `feat(auth): add the password policy and Argon2id hashing`, con la lista de SecLists y su aviso MIT.
 4. `feat(auth): add sessions, login and attempt limits`, con el tipo de la clave y su derivación.
 5. `feat(auth): add TOTP two-step verification and recovery codes`, con la clave de cifrado.
-6. `feat(auth): add roles, permissions and delegation`, con la verificación obligatoria y los 15 minutos sin uso para las cuentas con permisos sensibles.
+6. En dos commits:
+   - 6a. `feat(auth): add roles, permissions and delegation`
+   - 6b. `feat(auth): require two-step verification for sensitive roles`, con los 15 minutos sin uso para las cuentas con permisos sensibles.
 7. `feat(cli): add admin create and the super admin questions in init`
 8. `feat(cli): add admin reset`
 9. `feat(status): show super admins and two-step verification`

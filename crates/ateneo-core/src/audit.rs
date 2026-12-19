@@ -17,6 +17,14 @@ pub const TWO_FACTOR_ENABLE: &str = "auth.2fa.enable";
 pub const TWO_FACTOR_DISABLE: &str = "auth.2fa.disable";
 pub const RECOVERY_CODE_USED: &str = "auth.recovery_code.used";
 pub const RECOVERY_CODES_REGENERATE: &str = "auth.recovery_codes.regenerate";
+pub const AUTHZ_DENIED: &str = "authz.denied";
+pub const ROLE_CREATE: &str = "role.create";
+pub const ROLE_UPDATE: &str = "role.update";
+pub const ROLE_DELETE: &str = "role.delete";
+pub const ROLE_ASSIGN: &str = "role.assign";
+pub const ROLE_UNASSIGN: &str = "role.unassign";
+pub const USER_DISABLE: &str = "user.disable";
+pub const USER_ENABLE: &str = "user.enable";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {
