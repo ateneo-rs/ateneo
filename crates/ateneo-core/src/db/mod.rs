@@ -21,6 +21,7 @@ pub use status::{AppliedMigration, PendingMigration, Status, status};
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
+const RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(100), Duration::from_millis(300)];
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
@@ -109,15 +110,29 @@ fn options(url: &str) -> Result<PgConnectOptions, DbError> {
     Ok(options.disable_statement_logging())
 }
 
-fn worth_one_more_try(err: &DbError) -> bool {
+fn worth_another_try(err: &DbError) -> bool {
     err.problem() == Some(ConnectProblem::ConnectionLost)
 }
 
-async fn connect_once(options: &PgConnectOptions) -> Result<PgConnection, DbError> {
-    match try_connect(options).await {
-        Err(err) if worth_one_more_try(&err) => try_connect(options).await,
-        result => result,
+async fn with_retries<T, F, Fut>(mut attempt: F) -> Result<T, DbError>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, DbError>>,
+{
+    let mut delays = RETRY_DELAYS.iter();
+    loop {
+        match attempt().await {
+            Err(err) if worth_another_try(&err) => match delays.next() {
+                Some(delay) => tokio::time::sleep(*delay).await,
+                None => return Err(err),
+            },
+            result => return result,
+        }
     }
+}
+
+async fn connect_once(options: &PgConnectOptions) -> Result<PgConnection, DbError> {
+    with_retries(|| try_connect(options)).await
 }
 
 async fn try_connect(options: &PgConnectOptions) -> Result<PgConnection, DbError> {
@@ -178,22 +193,85 @@ pub fn is_listening(host: &str, port: u16, timeout: Duration) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
     fn io_error(kind: io::ErrorKind) -> DbError {
         DbError::Connect(sqlx::Error::Io(io::Error::from(kind)))
     }
 
+    async fn attempts(results: &[Option<io::ErrorKind>]) -> (usize, Result<(), DbError>) {
+        let count = Cell::new(0);
+        let result = with_retries(|| {
+            let index = count.get();
+            count.set(index + 1);
+            std::future::ready(match results.get(index).copied().flatten() {
+                Some(kind) => Err(io_error(kind)),
+                None => Ok(()),
+            })
+        })
+        .await;
+        (count.get(), result)
+    }
+
+    fn problem_of(result: &Result<(), DbError>) -> Option<ConnectProblem> {
+        result.as_ref().err().and_then(DbError::problem)
+    }
+
     #[test]
-    fn retries_once_only_when_the_connection_was_cut() {
-        assert!(worth_one_more_try(&io_error(
-            io::ErrorKind::ConnectionReset
-        )));
-        assert!(worth_one_more_try(&io_error(io::ErrorKind::UnexpectedEof)));
-        assert!(!worth_one_more_try(&io_error(
+    fn retries_only_when_the_connection_was_cut() {
+        assert!(worth_another_try(&io_error(io::ErrorKind::ConnectionReset)));
+        assert!(worth_another_try(&io_error(io::ErrorKind::UnexpectedEof)));
+        assert!(!worth_another_try(&io_error(
             io::ErrorKind::ConnectionRefused
         )));
-        assert!(!worth_one_more_try(&io_error(io::ErrorKind::TimedOut)));
-        assert!(!worth_one_more_try(&DbError::ConnectTimeout));
+        assert!(!worth_another_try(&io_error(io::ErrorKind::TimedOut)));
+        assert!(!worth_another_try(&DbError::ConnectTimeout));
+    }
+
+    #[tokio::test]
+    async fn a_connection_cut_three_times_is_reported_as_lost() {
+        let reset = Some(io::ErrorKind::ConnectionReset);
+
+        let (count, result) = attempts(&[reset, reset, reset, None]).await;
+
+        assert_eq!(count, 3);
+        assert_eq!(problem_of(&result), Some(ConnectProblem::ConnectionLost));
+    }
+
+    #[tokio::test]
+    async fn another_error_after_a_cut_stops_the_retries() {
+        let reset = Some(io::ErrorKind::ConnectionReset);
+        let refused = Some(io::ErrorKind::ConnectionRefused);
+
+        let (count, result) = attempts(&[reset, reset, refused]).await;
+        assert_eq!(count, 3);
+        assert_eq!(problem_of(&result), Some(ConnectProblem::NoServer));
+
+        let (count, result) = attempts(&[reset, refused]).await;
+        assert_eq!(count, 2);
+        assert_eq!(problem_of(&result), Some(ConnectProblem::NoServer));
+    }
+
+    #[tokio::test]
+    async fn other_errors_are_tried_only_once() {
+        for (kind, problem) in [
+            (io::ErrorKind::ConnectionRefused, ConnectProblem::NoServer),
+            (io::ErrorKind::TimedOut, ConnectProblem::Timeout),
+        ] {
+            let (count, result) = attempts(&[Some(kind), None]).await;
+
+            assert_eq!(count, 1, "{kind:?}");
+            assert_eq!(problem_of(&result), Some(problem), "{kind:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_after_a_cut_succeeds() {
+        let (count, result) = attempts(&[Some(io::ErrorKind::ConnectionReset), None]).await;
+
+        assert_eq!(count, 2);
+        assert!(result.is_ok());
     }
 }
