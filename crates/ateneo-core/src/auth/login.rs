@@ -12,11 +12,14 @@ use sqlx::{PgExecutor, PgPool};
 use super::AuthError;
 use super::hashing::{self, Verification};
 use super::keys::{LoginEmailKey, normalize_email};
+use super::policy;
 use super::session::{self, Client, NewSession};
 use super::throttle::{self, Scope};
 use crate::audit::{self, Actor, Entry};
 
 pub const FACTOR_PASSWORD: &str = "password";
+
+const OVERLONG_STAND_IN: &str = "ateneo overlong password stand-in";
 
 const LOCK_SQL: &str = "SELECT pg_advisory_xact_lock($1)";
 
@@ -218,7 +221,12 @@ async fn check_password(
         .as_ref()
         .filter(|account| account.kind == "staff")
         .and_then(|account| account.password_hash.as_deref());
-    let verification = hashing::verify(password, stored).await?;
+    let overlong = policy::too_long(password);
+    let verification = if overlong {
+        hashing::verify(OVERLONG_STAND_IN, None).await?
+    } else {
+        hashing::verify(password, stored).await?
+    };
 
     let reason = match (&account, verification) {
         (None, _) => FailureReason::UnknownEmail,
@@ -226,6 +234,7 @@ async fn check_password(
         (Some(account), Verification::Invalid) if account.password_hash.is_none() => {
             FailureReason::NoPassword
         }
+        (Some(_), _) if overlong => FailureReason::BadPassword,
         (Some(_), Verification::Invalid) => FailureReason::BadPassword,
         (Some(account), Verification::Verified { .. }) if account.status != "active" => {
             FailureReason::Disabled

@@ -16,12 +16,11 @@ pub enum Problem {
 }
 
 pub fn check(password: &str, context: &Context<'_>) -> Result<(), Problem> {
-    let length = password.chars().count();
-    if length < MIN_LENGTH {
-        return Err(Problem::TooShort);
-    }
-    if length > MAX_LENGTH {
+    if too_long(password) {
         return Err(Problem::TooLong);
+    }
+    if password.chars().count() < MIN_LENGTH {
+        return Err(Problem::TooShort);
     }
     if common::is_common(password) {
         return Err(Problem::Common);
@@ -30,4 +29,8 @@ pub fn check(password: &str, context: &Context<'_>) -> Result<(), Problem> {
         return Err(Problem::ContainsContextWord(kind));
     }
     Ok(())
+}
+
+pub fn too_long(password: &str) -> bool {
+    password.chars().nth(MAX_LENGTH).is_some()
 }
