@@ -764,14 +764,18 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Si el sitio estaba en `install_incomplete`, pasa a `fresh`; una cuenta de emergencia no cambia un sitio que ya está en otro estado.
   - Queda en la auditoría como `admin.create`, con actor consola. Solo guarda el id de la cuenta y cuántos super admins activos había; el correo y el nombre no, porque `audit_log` no se puede borrar.
   - En modo automático usa las tres `ATENEO_ADMIN_*`; si falta alguna, muestra la lista y los mensajes de ISE, WinRM y Git Bash. Lee el archivo y revisa la contraseña con el dominio de `ateneo.toml` antes de conectarse, y no pide `--yes`.
-- **`ateneo admin reset [correo]`:** solo para super admins; a las demás cuentas las restablece un super admin desde el panel (paso 7).
-  - Sin correo y con terminal, muestra la lista de super admins para elegir.
-  - Pide la nueva contraseña y su confirmación.
-  - Antes de confirmar avisa: "Se cambiará la contraseña, se desactivará la verificación en dos pasos y sus códigos de respaldo, y se cerrarán sus N sesiones abiertas". Todo pasa en una transacción, junto con borrar los intentos fallidos de esa cuenta.
+- **`ateneo admin reset [correo] [--yes]`:** solo para super admins; a las demás cuentas las restablece un super admin desde el panel (paso 7).
+  - Sin `ateneo.toml` usa el mensaje de `config`, y sin instalación en la base dice "Primero ejecuta `ateneo init`", como `admin create`.
+  - El correo llega como argumento o en `ATENEO_ADMIN_EMAIL`. Si están los dos y son correos distintos, da error antes de conectarse; si solo cambian las mayúsculas o los espacios al borde, cuentan como el mismo.
+  - Sin correo y con terminal, muestra la lista de super admins activos para elegir, con su nombre, su correo, si tienen verificación en dos pasos y cuántas sesiones abiertas tienen. Si no hay ninguno, sugiere `ateneo admin create`.
+  - Una cuenta que no es super admin, una desactivada (no se reactiva) o un correo sin cuenta se rechazan con su mensaje, sin cambiar nada.
+  - Pide la nueva contraseña y su confirmación, con el nombre y el correo de la cuenta como contexto de la política; si no cumple, dice el motivo y la vuelve a pedir.
+  - Antes de confirmar muestra qué va a pasar: "Se cambiará la contraseña de Ana Pérez (ana@…)", "Se desactivará la verificación en dos pasos y sus códigos de respaldo" (o "No tiene verificación en dos pasos") y "Se cerrarán sus N sesiones abiertas" (o "No tiene sesiones abiertas"). Todo pasa en una transacción, junto con borrar los intentos fallidos de esa cuenta.
+  - "¿Restablecer esta cuenta?" tiene "no" por defecto; si la respuesta es no, dice "No se cambió la cuenta." y sale con 130. `--yes` salta la pregunta, con terminal o sin ella. Termina con "Listo: se restableció la cuenta <correo>." y el recordatorio de los 7 días.
   - Como el super admin queda sin verificación en dos pasos, sus días de gracia vuelven a empezar (ver "Verificación en dos pasos obligatoria").
-  - En modo automático pide el correo (como argumento o en `ATENEO_ADMIN_EMAIL`), `ATENEO_ADMIN_PASSWORD_FILE` y `--yes`, como `config set`.
+  - En modo automático pide el correo (como argumento o en `ATENEO_ADMIN_EMAIL`), `ATENEO_ADMIN_PASSWORD_FILE` y `--yes`, como `config set`; si falta algo, muestra la lista y los mensajes de ISE, WinRM y Git Bash. Lee el archivo antes de conectarse, y revisa la contraseña con la política cuando ya conoce el nombre de la cuenta, antes de escribir nada.
   - Queda en la auditoría como `admin.reset`, con actor consola, destino `user/<id>` y solo `closed_sessions`, `two_factor_removed` y `cleared_attempts` en los detalles.
-  - **Nunca crea ni escribe la clave de cifrado.** Si `ateneo.toml` tiene la clave, solo la lee para calcular el HMAC de los correos de la cuenta y borrar sus intentos fallidos. Si no la tiene, restablece la cuenta igual, sin borrar esos intentos (`cleared_attempts` queda en `null`), y lo avisa en pantalla. Una clave nueva dejaría ilegibles las verificaciones en dos pasos de las demás cuentas.
+  - **Nunca crea ni escribe la clave de cifrado.** Si `ateneo.toml` tiene la clave, solo la lee para calcular el HMAC de los correos de la cuenta y borrar sus intentos fallidos. Si no la tiene, restablece la cuenta igual, sin borrar esos intentos (`cleared_attempts` queda en `null`), y lo avisa en pantalla dos veces: antes de confirmar ("no se borrarán") y al final ("No se borraron"). Una clave nueva dejaría ilegibles las verificaciones en dos pasos de las demás cuentas. Si la clave está pero no sirve (Base64 inválido o largo incorrecto), se detiene con el error de configuración, sin mostrar la clave y antes de tocar la cuenta.
 - **El reset en el núcleo** (`auth::admin`, commit 8a):
   - `super_admins` lista los super admins activos, con su correo principal, si tienen verificación en dos pasos y cuántas sesiones abiertas tienen; `find` busca un correo sin distinguir mayúsculas y responde `SuperAdmin`, `NotSuperAdmin`, `Disabled` o `Missing`.
   - `prepare_password` revisa la contraseña con `policy::check`, con el nombre y el correo de la cuenta como contexto, y solo después calcula el hash. `NewPassword` no implementa `Debug`.
@@ -1189,12 +1193,16 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - la contraseña nunca aparece en la salida;
   - `admin create` funciona con las variables, deja `admin.create` en la auditoría y cuenta a los demás super admins activos; falla antes de conectarse si una contraseña es corta, común o tiene el nombre o el dominio, y no crea nada si el correo está repetido;
   - `admin create` sin `ateneo.toml` o sin instalación remite a `ateneo init`, con variables faltantes muestra la lista, y rechaza `ATENEO_ADMIN_PASSWORD` sin mostrar su valor;
-  - `ateneo admin` muestra la ayuda con `create`;
-  - `admin reset` sin `--yes` falla, y con `--yes` quita la verificación y cierra las sesiones;
-  - una cuenta que no es super admin se rechaza.
+  - `ateneo admin` muestra la ayuda con `create` y `reset`;
+  - `admin reset` sin `--yes` falla antes de conectarse, y con `--yes` cambia la contraseña, quita la verificación y cierra las sesiones;
+  - `admin reset` sin `ateneo.toml` o sin instalación remite a `ateneo init`, con variables faltantes muestra la lista, rechaza `ATENEO_ADMIN_PASSWORD` sin mostrar su valor y da error si el argumento y `ATENEO_ADMIN_EMAIL` son correos distintos;
+  - una cuenta que no es super admin, una desactivada y un correo sin cuenta se rechazan sin cambiar nada, y una contraseña corta o con el nombre se rechaza sin cambiar nada;
+  - con la clave en `ateneo.toml` borra los intentos fallidos; sin la clave los deja, avisa antes y después, y `ateneo.toml` queda igual, sin clave; con una clave inválida se detiene sin mostrarla;
+  - en los dos casos `ateneo.toml` queda idéntico byte a byte.
 - **Consola con terminal falsa** (`tests/consola.rs`):
   - `init` y `admin create` en modo completo muestran las preguntas y nunca la contraseña; una contraseña corta y una confirmación distinta se vuelven a pedir;
   - `admin create` avisa si ya hay otro super admin, crea la cuenta solo con un sí explícito, y en modo sencillo muestra "(s/n) [n]" y no crea nada con "n";
+  - `admin reset` en modo completo muestra la lista de super admins, vuelve a pedir una contraseña corta, muestra el resumen y el aviso de la clave, y con "y" restablece solo la cuenta elegida; en modo sencillo muestra "(s/n) [n]" y con "n" no cambia nada y sale con 130;
   - en modo sencillo la confirmación va con s/n y las listas con números;
   - en ASCII solo hay ASCII;
   - Ctrl+C en la contraseña da el mensaje y el código 130; en la del super admin, además, no crea tablas ni `ateneo.toml`.

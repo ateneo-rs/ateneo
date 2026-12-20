@@ -55,6 +55,10 @@ async fn main() -> ExitCode {
         Some((cli::STATUS, _)) => status::run().await,
         Some((cli::ADMIN, group)) => match group.subcommand() {
             Some((cli::CREATE, _)) => admin::create().await,
+            Some((cli::RESET, args)) => {
+                let email = args.get_one::<String>(cli::EMAIL).map(String::as_str);
+                admin::reset(email, args.get_flag(cli::YES)).await
+            }
             _ => {
                 if let Some(help) = command.find_subcommand_mut(cli::ADMIN) {
                     let _ = help.print_help();

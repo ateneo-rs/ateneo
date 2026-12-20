@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use ateneo_core::auth::admin::{self, NewAdmin};
+use ateneo_core::auth::hashing::{self, Verification};
 use ateneo_core::config::NewConfig;
 use ateneo_core::install::{self, DatabaseSource, Install};
 use portable_pty::{Child, CommandBuilder, ExitStatus, PtySize};
@@ -26,6 +27,7 @@ const CONTROL_C_EXIT: u32 = 0xC000_013A;
 const UNICODE_SYMBOLS: &str = "◆■▲◇┌│└●○◻◼▪─╮├╯↑↓◒◐◓◑□";
 const ADMIN_PASSWORD: &str = "nubes moradas sobre quito";
 const OTHER_PASSWORD: &str = "otra clave distinta y larga";
+const NEW_PASSWORD: &str = "faroles verdes junto al rio";
 const POSTGRES_MARK: &str = "with_postgres";
 const SITE_DOMAIN: &str = "repositorio.ejemplo.edu";
 #[cfg(windows)]
@@ -382,6 +384,33 @@ async fn count_users(pool: &PgPool) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap()
+}
+
+async fn add_super_admin(pool: &PgPool, name: &str, email: &str) {
+    let new = NewAdmin {
+        display_name: name,
+        email,
+        password: ADMIN_PASSWORD,
+    };
+    let account = admin::prepare(&new, SITE_DOMAIN).await.unwrap().unwrap();
+    admin::create_super_admin(pool, &account, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+}
+
+async fn has_password(pool: &PgPool, email: &str, password: &str) -> bool {
+    let hash: String = sqlx::query_scalar(
+        "SELECT u.password_hash FROM users u \
+         JOIN user_emails e ON e.user_id = u.id WHERE e.email = $1",
+    )
+    .bind(email)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    matches!(
+        hashing::verify(password, Some(&hash)).await.unwrap(),
+        Verification::Verified { .. }
+    )
 }
 
 fn postgres_mark_problems(source: &str) -> Vec<String> {
@@ -780,6 +809,96 @@ async fn admin_create_in_ascii_cancels_on_ctrl_c_with_postgres(pool: PgPool) {
     assert_eq!(foreign_symbols(&screen), "", "{screen}");
     assert!(!raw.contains(ADMIN_PASSWORD), "{raw}");
     assert_eq!(count_users(&pool).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
+async fn admin_reset_in_a_terminal_lists_the_super_admins_with_postgres(pool: PgPool) {
+    let config = installed_site(&pool, Some("primera@ejemplo.edu")).await;
+    add_super_admin(&pool, "Segunda Persona", "segunda@ejemplo.edu").await;
+    let mut session = Session::start_installed("reset-completo", &["admin", "reset"], &config);
+
+    session.wait_for("¿Qué cuenta quieres restablecer?");
+    let screen = session.contents();
+    assert!(
+        screen.contains("Primera Persona (primera@ejemplo.edu)"),
+        "{screen}"
+    );
+    assert!(screen.contains("sin verificación en dos pasos"), "{screen}");
+    session.send(b"\x1b[B");
+    session.settle();
+    session.send(b"\r");
+    session.wait_for("Nueva contraseña");
+    session.type_line("corta");
+    session.wait_for("Debe tener al menos 15 caracteres.");
+    session.settle();
+    session.type_line(NEW_PASSWORD);
+    session.wait_for("Repite la contraseña");
+    session.type_line(NEW_PASSWORD);
+    session.wait_for("¿Restablecer esta cuenta?");
+    let screen = session.contents();
+    for expected in [
+        "Se cambiará la contraseña de Segunda Persona (segunda@ejemplo.edu).",
+        "No tiene verificación en dos pasos.",
+        "No tiene sesiones abiertas.",
+        "no se borrarán los intentos fallidos",
+    ] {
+        assert!(screen.contains(expected), "{expected}: {screen}");
+    }
+    session.send(b"y");
+    session.wait_for("se restableció la cuenta segunda@ejemplo.edu");
+    let status = session.finish();
+
+    let screen = session.contents();
+    let raw = String::from_utf8_lossy(&session.raw).into_owned();
+    assert!(status.success(), "{screen}");
+    assert!(
+        screen.contains("No se borraron los intentos fallidos"),
+        "{screen}"
+    );
+    for shown in [&screen, &raw] {
+        assert!(!shown.contains(NEW_PASSWORD), "{shown}");
+    }
+    assert_eq!(std::fs::read_to_string(&session.config).unwrap(), config);
+    assert!(has_password(&pool, "segunda@ejemplo.edu", NEW_PASSWORD).await);
+    assert!(has_password(&pool, "primera@ejemplo.edu", ADMIN_PASSWORD).await);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
+async fn admin_reset_in_plain_mode_needs_an_explicit_yes_with_postgres(pool: PgPool) {
+    let config = installed_site(&pool, Some("primera@ejemplo.edu")).await;
+    let mut session = Session::start_installed(
+        "reset-sencillo",
+        &["admin", "reset", "PRIMERA@ejemplo.edu", "--plain"],
+        &config,
+    );
+
+    session.wait_for("Nueva contraseña");
+    session.type_line(NEW_PASSWORD);
+    session.wait_for("Repite la contraseña");
+    session.type_line(NEW_PASSWORD);
+    session.wait_for("¿Restablecer esta cuenta? (s/n) [n]:");
+    let screen = session.contents();
+    assert!(
+        screen.contains("Se cambiará la contraseña de Primera Persona (primera@ejemplo.edu)."),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("no se borrarán los intentos fallidos"),
+        "{screen}"
+    );
+    session.type_line("n");
+    session.wait_for("No se cambió la cuenta.");
+    let status = session.finish();
+
+    let screen = session.contents();
+    assert_eq!(status.exit_code(), CANCELLED_CODE, "{screen}");
+    assert!(!screen.contains("Listo"), "{screen}");
+    assert!(!screen.contains(NEW_PASSWORD), "{screen}");
+    assert!(!session.has_styles(), "{screen}");
+    assert_eq!(foreign_symbols(&screen), "", "{screen}");
+    assert!(has_password(&pool, "primera@ejemplo.edu", ADMIN_PASSWORD).await);
 }
 
 #[sqlx::test(migrations = false)]

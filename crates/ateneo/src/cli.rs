@@ -11,6 +11,8 @@ pub const SET: &str = "set";
 pub const STATUS: &str = "status";
 pub const ADMIN: &str = "admin";
 pub const CREATE: &str = "create";
+pub const RESET: &str = "reset";
+pub const EMAIL: &str = "email";
 pub const OPTION: &str = "option";
 pub const VALUE: &str = "value";
 pub const YES: &str = "yes";
@@ -101,6 +103,23 @@ pub fn command() -> Command {
                     base(Command::new(CREATE), Sections::Options)
                         .about(t("cli-admin-create-about"))
                         .override_usage(t("cli-admin-create-usage")),
+                )
+                .subcommand(
+                    base(Command::new(RESET), Sections::Arguments)
+                        .about(t("cli-admin-reset-about"))
+                        .override_usage(t("cli-admin-reset-usage"))
+                        .arg(
+                            Arg::new(EMAIL)
+                                .value_name(t("cli-email-name"))
+                                .help(t("cli-email-help")),
+                        )
+                        .arg(
+                            Arg::new(YES)
+                                .short('y')
+                                .long(YES)
+                                .action(ArgAction::SetTrue)
+                                .help(t("cli-reset-yes-help")),
+                        ),
                 ),
         )
 }

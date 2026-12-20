@@ -55,6 +55,11 @@ cli-admin-about = Gestiona las cuentas de super administrador desde la consola
 cli-admin-usage = ateneo admin <comando>
 cli-admin-create-about = Crea otra cuenta de super administrador, por ejemplo de emergencia
 cli-admin-create-usage = ateneo admin create
+cli-admin-reset-about = Restablece la contraseña de un super administrador y quita su verificación en dos pasos
+cli-admin-reset-usage = ateneo admin reset [correo] [--yes]
+cli-email-name = correo
+cli-email-help = El correo del super administrador; sin él, se elige de una lista
+cli-reset-yes-help = Restablece la cuenta sin pedir confirmación
 
 config-error-not-found = No existe el archivo { $path }.
 config-error-read = No se pudo leer { $path }: { $detail }
@@ -199,6 +204,36 @@ admin-create-not-confirmed = No se creó la cuenta.
 admin-create-done = Listo: se creó la cuenta de super administrador { $email }.
 admin-create-email-taken = Ese correo ya tiene una cuenta. Para recuperarla usa `ateneo admin reset`.
 admin-create-auto-missing = No hay una terminal para preguntar, así que `ateneo admin create` se configura con variables de entorno. Faltan: { $variables }.
+admin-reset-intro = Restablecer un super administrador
+admin-reset-email-conflict = El correo del argumento y el de ATENEO_ADMIN_EMAIL son distintos. Usa solo uno de los dos.
+admin-reset-auto-missing = No hay una terminal para preguntar, así que `ateneo admin reset` necesita el correo (como argumento o en ATENEO_ADMIN_EMAIL), ATENEO_ADMIN_PASSWORD_FILE y --yes. Faltan: { $missing }.
+admin-reset-none = No hay super administradores activos. Crea uno con `ateneo admin create`.
+admin-reset-choose = ¿Qué cuenta quieres restablecer?
+admin-reset-choice = { $name } ({ $email })
+admin-reset-hint-two-factor = con verificación en dos pasos
+admin-reset-hint-no-two-factor = sin verificación en dos pasos
+admin-reset-hint-sessions = { $count ->
+        [one] 1 sesión abierta
+       *[other] { $count } sesiones abiertas
+    }
+admin-reset-missing = No hay ninguna cuenta con el correo { $email }.
+admin-reset-not-super-admin = { $email } no es super administrador. A las demás cuentas las restablece un super administrador desde el panel.
+admin-reset-disabled = La cuenta { $email } está desactivada, y `ateneo admin reset` no la vuelve a activar.
+admin-reset-password = Nueva contraseña (mínimo { $min } caracteres)
+admin-reset-summary-title = Esto va a pasar
+admin-reset-summary-password = Se cambiará la contraseña de { $name } ({ $email }).
+admin-reset-summary-two-factor = Se desactivará la verificación en dos pasos y sus códigos de respaldo.
+admin-reset-summary-no-two-factor = No tiene verificación en dos pasos.
+admin-reset-summary-sessions = { $count ->
+        [one] Se cerrará su sesión abierta.
+       *[other] Se cerrarán sus { $count } sesiones abiertas.
+    }
+admin-reset-summary-no-sessions = No tiene sesiones abiertas.
+admin-reset-no-key = ateneo.toml no tiene la clave de cifrado, así que no se borrarán los intentos fallidos de esta cuenta. Ateneo no crea una clave aquí, porque dejaría ilegibles las verificaciones en dos pasos de las demás cuentas.
+admin-reset-confirm = ¿Restablecer esta cuenta?
+admin-reset-not-confirmed = No se cambió la cuenta.
+admin-reset-done = Listo: se restableció la cuenta { $email }.
+admin-reset-attempts-kept = No se borraron los intentos fallidos, porque ateneo.toml no tiene la clave de cifrado.
 
 option-domain = Dominio
 option-port = Puerto
