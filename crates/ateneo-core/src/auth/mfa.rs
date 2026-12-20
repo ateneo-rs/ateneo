@@ -26,6 +26,13 @@ const START_SQL: &str = "UPDATE users SET mfa_required_since = $4 \
          LEFT JOIN role_permissions rp ON rp.role_id = r.id \
          WHERE ra.user_id = $1 AND (r.key = $2 OR rp.permission = ANY($3)))";
 
+const RESTART_SQL: &str = "UPDATE users SET mfa_required_since = $4 \
+     WHERE id = $1 \
+       AND EXISTS (SELECT 1 FROM role_assignments ra \
+         JOIN roles r ON r.id = ra.role_id \
+         LEFT JOIN role_permissions rp ON rp.role_id = r.id \
+         WHERE ra.user_id = $1 AND (r.key = $2 OR rp.permission = ANY($3)))";
+
 const CLEAR_SQL: &str = "UPDATE users SET mfa_required_since = NULL \
      WHERE id = $1 AND mfa_required_since IS NOT NULL \
        AND NOT EXISTS (SELECT 1 FROM role_assignments ra \
@@ -71,6 +78,21 @@ pub async fn start_grace<'e>(
     now: OffsetDateTime,
 ) -> sqlx::Result<bool> {
     let done = sqlx::query(START_SQL)
+        .bind(user_id)
+        .bind(SUPER_ADMIN_ROLE)
+        .bind(sensitive_names())
+        .bind(now)
+        .execute(executor)
+        .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+pub async fn restart_grace<'e>(
+    executor: impl PgExecutor<'e>,
+    user_id: Uuid,
+    now: OffsetDateTime,
+) -> sqlx::Result<bool> {
+    let done = sqlx::query(RESTART_SQL)
         .bind(user_id)
         .bind(SUPER_ADMIN_ROLE)
         .bind(sensitive_names())

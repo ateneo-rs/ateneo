@@ -138,6 +138,21 @@ pub async fn idle_timeout<'e>(
     })
 }
 
+pub(crate) async fn expire_idle<'e>(
+    executor: impl PgExecutor<'e>,
+    user_id: Uuid,
+    idle: Duration,
+    now: OffsetDateTime,
+) -> sqlx::Result<u64> {
+    let done = sqlx::query(EXPIRE_USER_SQL)
+        .bind(user_id)
+        .bind(now)
+        .bind(now - idle)
+        .execute(executor)
+        .await?;
+    Ok(done.rows_affected())
+}
+
 type FoundRow = (
     Uuid,
     Vec<u8>,
@@ -162,12 +177,7 @@ pub async fn create(
         .execute(&mut **tx)
         .await?;
     let idle = idle_timeout(&mut **tx, user_id).await?;
-    sqlx::query(EXPIRE_USER_SQL)
-        .bind(user_id)
-        .bind(now)
-        .bind(now - idle)
-        .execute(&mut **tx)
-        .await?;
+    expire_idle(&mut **tx, user_id, idle, now).await?;
     let open: Vec<Uuid> = sqlx::query_scalar(OPEN_SQL)
         .bind(user_id)
         .fetch_all(&mut **tx)

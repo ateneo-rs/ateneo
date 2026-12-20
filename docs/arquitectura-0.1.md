@@ -770,7 +770,12 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Antes de confirmar avisa: "Se cambiará la contraseña, se desactivará la verificación en dos pasos y sus códigos de respaldo, y se cerrarán sus N sesiones abiertas". Todo pasa en una transacción, junto con borrar los intentos fallidos de esa cuenta.
   - Como el super admin queda sin verificación en dos pasos, sus días de gracia vuelven a empezar (ver "Verificación en dos pasos obligatoria").
   - En modo automático pide el correo (como argumento o en `ATENEO_ADMIN_EMAIL`), `ATENEO_ADMIN_PASSWORD_FILE` y `--yes`, como `config set`.
-  - Queda en la auditoría como `admin.reset`.
+  - Queda en la auditoría como `admin.reset`, con actor consola, destino `user/<id>` y solo `closed_sessions`, `two_factor_removed` y `cleared_attempts` en los detalles.
+  - **Nunca crea ni escribe la clave de cifrado.** Si `ateneo.toml` tiene la clave, solo la lee para calcular el HMAC de los correos de la cuenta y borrar sus intentos fallidos. Si no la tiene, restablece la cuenta igual, sin borrar esos intentos (`cleared_attempts` queda en `null`), y lo avisa en pantalla. Una clave nueva dejaría ilegibles las verificaciones en dos pasos de las demás cuentas.
+- **El reset en el núcleo** (`auth::admin`, commit 8a):
+  - `super_admins` lista los super admins activos, con su correo principal, si tienen verificación en dos pasos y cuántas sesiones abiertas tienen; `find` busca un correo sin distinguir mayúsculas y responde `SuperAdmin`, `NotSuperAdmin`, `Disabled` o `Missing`.
+  - `prepare_password` revisa la contraseña con `policy::check`, con el nombre y el correo de la cuenta como contexto, y solo después calcula el hash. `NewPassword` no implementa `Debug`.
+  - `reset_super_admin` toma el candado de los roles, bloquea la fila de la cuenta y vuelve a revisar que sea un super admin activo; si no, responde `NotSuperAdmin`, `Disabled` o `Missing` sin escribir nada. En la misma transacción cambia la contraseña, borra la semilla TOTP (confirmada o pendiente), los códigos de respaldo y los tokens del segundo paso, cierra como vencidas las sesiones sin uso y las demás con el motivo `reset`, borra los intentos fallidos si recibió la clave (los correctos se quedan, así que los lugares conocidos siguen contando) y vuelve a empezar los 7 días de gracia con `mfa::restart_grace`, aunque la gracia siguiera corriendo o ya hubiera pasado.
 - **En el núcleo** (`auth::admin`, commit 7a):
   - `prepare` revisa el nombre (sin espacios al borde, de 1 a 200 caracteres y sin caracteres de control), el correo (sin espacios al borde, hasta 254 caracteres, una sola `@` y sin espacios ni caracteres de control; se guarda tal como se escribió) y la contraseña con `policy::check`, con el dominio, el nombre y el correo como contexto. Solo después calcula el hash.
   - Ni la cuenta preparada ni los datos de entrada implementan `Debug`, así que la contraseña y su hash no se pueden imprimir por error.
@@ -1166,7 +1171,12 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - la cuenta nueva puede entrar con `auth::login`;
   - `audit_log` no tiene la contraseña, el hash, el correo ni el nombre;
   - los nombres y correos inválidos se rechazan, y la contraseña corta, larga, común o con el nombre, el correo, el dominio o "repositorio" también;
-  - `install::save` con cuenta deja `fresh` y las dos filas de auditoría, y con un correo repetido no guarda nada de la instalación.
+  - `install::save` con cuenta deja `fresh` y las dos filas de auditoría, y con un correo repetido no guarda nada de la instalación;
+  - el reset cambia la contraseña (la anterior ya no entra y la nueva sí), borra la semilla, los códigos y los tokens, cierra las sesiones con `reset`, borra los intentos fallidos y deja los correctos, y anota `admin.reset` sin la contraseña, el hash, el correo ni el nombre;
+  - sin clave, el reset hace lo mismo pero deja los intentos fallidos, con `cleared_attempts` en `null`;
+  - una cuenta con la gracia vencida vuelve a tener 7 días después del reset;
+  - una cuenta desactivada, una que no es super admin y una que no existe no se restablecen ni dejan rastro en la auditoría, y la lista solo tiene super admins activos;
+  - la contraseña nueva pasa por la misma política, con el nombre y el dominio como contexto.
 - **Auditoría:** cada operación deja su fila; ningún secreto aparece en `details`; UPDATE y DELETE en `audit_log` fallan.
 - **Consola automática** (`tests/cli.rs`):
   - `init` con las tres variables crea la cuenta y deja `fresh`;
@@ -1204,7 +1214,9 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
    - 7a. `feat(auth): add super admin creation to the core`, con `auth::admin` y la cuenta opcional en `install::save`.
    - 7b. `feat(cli): add the super admin questions in init`, con las preguntas compartidas y `ATENEO_ADMIN_PASSWORD_FILE`.
    - 7c. `feat(cli): add admin create`, con `admin::active_super_admins` en el núcleo.
-8. `feat(cli): add admin reset`
+8. En dos commits:
+   - 8a. `feat(auth): add super admin reset to the core`, con `mfa::restart_grace`.
+   - 8b. `feat(cli): add admin reset`
 9. `feat(status): show super admins and two-step verification`
 10. `docs(architecture): mark step 3 as done`, después del CI en verde.
 
