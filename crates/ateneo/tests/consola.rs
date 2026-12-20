@@ -7,8 +7,12 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use ateneo_core::auth::admin::{self, NewAdmin};
+use ateneo_core::config::NewConfig;
+use ateneo_core::install::{self, DatabaseSource, Install};
 use portable_pty::{Child, CommandBuilder, ExitStatus, PtySize};
 use sqlx::PgPool;
+use sqlx::types::time::OffsetDateTime;
 
 const ROWS: u16 = 60;
 const COLS: u16 = 120;
@@ -23,6 +27,7 @@ const UNICODE_SYMBOLS: &str = "◆■▲◇┌│└●○◻◼▪─╮├╯�
 const ADMIN_PASSWORD: &str = "nubes moradas sobre quito";
 const OTHER_PASSWORD: &str = "otra clave distinta y larga";
 const POSTGRES_MARK: &str = "with_postgres";
+const SITE_DOMAIN: &str = "repositorio.ejemplo.edu";
 #[cfg(windows)]
 const PROBE_VAR: &str = "ATENEO_TEST_CONSOLE_PROBE";
 #[cfg(windows)]
@@ -71,6 +76,14 @@ struct Session {
 
 impl Session {
     fn start(name: &str, args: &[&str], vars: &[(&str, &str)]) -> Self {
+        Self::open(name, args, vars, None)
+    }
+
+    fn start_installed(name: &str, args: &[&str], config_text: &str) -> Self {
+        Self::open(name, args, &[], Some(config_text))
+    }
+
+    fn open(name: &str, args: &[&str], vars: &[(&str, &str)], config_text: Option<&str>) -> Self {
         let pair = portable_pty::native_pty_system()
             .openpty(PtySize {
                 rows: ROWS,
@@ -82,6 +95,9 @@ impl Session {
         let config =
             std::env::temp_dir().join(format!("ateneo-consola-{}-{name}.toml", std::process::id()));
         let _ = std::fs::remove_file(&config);
+        if let Some(text) = config_text {
+            std::fs::write(&config, text).unwrap();
+        }
 
         let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_ateneo"));
         command.args(args);
@@ -329,6 +345,43 @@ async fn database_url(pool: &PgPool) -> String {
         .unwrap();
     let cut = base.rfind('/').unwrap();
     format!("{}/{name}", &base[..cut])
+}
+
+async fn installed_site(pool: &PgPool, first_admin: Option<&str>) -> String {
+    ateneo_core::db::migrate(pool).await.unwrap();
+    let answers = Install {
+        domain: SITE_DOMAIN.into(),
+        database: DatabaseSource::File,
+        site_language: "es".into(),
+        timezone: "UTC".into(),
+        timezone_pending: false,
+    };
+    let account = match first_admin {
+        Some(email) => {
+            let new = NewAdmin {
+                display_name: "Primera Persona",
+                email,
+                password: ADMIN_PASSWORD,
+            };
+            Some(admin::prepare(&new, SITE_DOMAIN).await.unwrap().unwrap())
+        }
+        None => None,
+    };
+    install::save(pool, &answers, account.as_ref(), OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    NewConfig {
+        domain: SITE_DOMAIN.into(),
+        database_url: Some(database_url(pool).await),
+    }
+    .to_toml()
+}
+
+async fn count_users(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(pool)
+        .await
+        .unwrap()
 }
 
 fn postgres_mark_problems(source: &str) -> Vec<String> {
@@ -579,7 +632,7 @@ async fn full_install_in_a_terminal_with_postgres(pool: PgPool) {
     assert!(
         session
             .contents()
-            .contains("Super administrador: Ana Pérez · admin@ejemplo.edu"),
+            .contains("Super administrador: Ana Pérez (admin@ejemplo.edu)"),
         "{}",
         session.contents()
     );
@@ -619,6 +672,114 @@ async fn full_install_in_a_terminal_with_postgres(pool: PgPool) {
     .unwrap();
     assert_eq!(name, "Ana Pérez");
     assert_eq!(state, "fresh");
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
+async fn admin_create_in_a_terminal_with_postgres(pool: PgPool) {
+    let config = installed_site(&pool, Some("primera@ejemplo.edu")).await;
+    let mut session = Session::start_installed("admin-completo", &["admin", "create"], &config);
+
+    session.wait_for("Ya hay 1 super administrador activo; esta será una cuenta de emergencia.");
+    session.wait_for("Nombre completo del super administrador");
+    session.type_line("Ana Pérez");
+    session.wait_for("Correo del super administrador");
+    session.type_line("nueva@ejemplo.edu");
+    session.wait_for("Contraseña del super administrador");
+    session.type_line(ADMIN_PASSWORD);
+    session.wait_for("Repite la contraseña");
+    session.type_line(OTHER_PASSWORD);
+    session.wait_for("Las contraseñas no coinciden.");
+    session.settle();
+    session.type_line(ADMIN_PASSWORD);
+    session.settle();
+    session.type_line(ADMIN_PASSWORD);
+    session.wait_for("¿Crear este super administrador?");
+    assert!(
+        session
+            .contents()
+            .contains("Super administrador: Ana Pérez (nueva@ejemplo.edu)"),
+        "{}",
+        session.contents()
+    );
+    session.send(b"y");
+    session.wait_for("se creó la cuenta de super administrador nueva@ejemplo.edu");
+    let status = session.finish();
+
+    let screen = session.contents();
+    let raw = String::from_utf8_lossy(&session.raw).into_owned();
+    assert!(status.success(), "{screen}");
+    for shown in [&screen, &raw] {
+        assert!(!shown.contains(ADMIN_PASSWORD), "{shown}");
+        assert!(!shown.contains(OTHER_PASSWORD), "{shown}");
+    }
+    assert_eq!(count_users(&pool).await, 2);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
+async fn admin_create_in_plain_mode_needs_an_explicit_yes_with_postgres(pool: PgPool) {
+    let config = installed_site(&pool, None).await;
+    let mut session =
+        Session::start_installed("admin-sencillo", &["admin", "create", "--plain"], &config);
+
+    session.wait_for("Nombre completo del super administrador (por ejemplo");
+    session.type_line("Ana Pérez");
+    session.wait_for("Correo del super administrador (por ejemplo");
+    session.type_line("nueva@ejemplo.edu");
+    session.wait_for("Contraseña del super administrador");
+    session.type_line(ADMIN_PASSWORD);
+    session.wait_for("Repite la contraseña");
+    session.type_line(ADMIN_PASSWORD);
+    session.wait_for("¿Crear este super administrador? (s/n) [n]:");
+    assert!(
+        session
+            .contents()
+            .contains("Super administrador: Ana Pérez (nueva@ejemplo.edu)"),
+        "{}",
+        session.contents()
+    );
+    session.type_line("n");
+    session.wait_for("No se creó la cuenta.");
+    let status = session.finish();
+
+    let screen = session.contents();
+    assert_eq!(status.exit_code(), CANCELLED_CODE, "{screen}");
+    assert!(!screen.contains("Ya hay"), "{screen}");
+    assert!(!screen.contains(ADMIN_PASSWORD), "{screen}");
+    assert!(!session.has_styles(), "{screen}");
+    assert_eq!(foreign_symbols(&screen), "", "{screen}");
+    assert_eq!(count_users(&pool).await, 0);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
+async fn admin_create_in_ascii_cancels_on_ctrl_c_with_postgres(pool: PgPool) {
+    let config = installed_site(&pool, None).await;
+    let mut session =
+        Session::start_installed("admin-ascii", &["admin", "create", "--ascii"], &config);
+
+    session.wait_for("Nombre completo del super administrador");
+    session.type_line("Ana Pérez");
+    session.wait_for("Correo del super administrador");
+    session.type_line("nueva@ejemplo.edu");
+    session.wait_for("Contraseña del super administrador");
+    session.send(ADMIN_PASSWORD.as_bytes());
+    session.settle();
+    session.send(b"\x03");
+    let status = session.finish();
+
+    let screen = session.contents();
+    let raw = String::from_utf8_lossy(&session.raw).into_owned();
+    assert_eq!(status.exit_code(), CANCELLED_CODE, "{screen}");
+    assert!(screen.contains("Cancelado. No se cambió nada."), "{screen}");
+    assert!(
+        !screen.chars().any(|c| UNICODE_SYMBOLS.contains(c)),
+        "{screen}"
+    );
+    assert_eq!(foreign_symbols(&screen), "", "{screen}");
+    assert!(!raw.contains(ADMIN_PASSWORD), "{raw}");
+    assert_eq!(count_users(&pool).await, 0);
 }
 
 #[sqlx::test(migrations = false)]

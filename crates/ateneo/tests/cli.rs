@@ -121,6 +121,51 @@ async fn installed(pool: &PgPool, name: &str) -> PathBuf {
     path
 }
 
+async fn site_installed(pool: &PgPool, name: &str) -> PathBuf {
+    let path = installed(pool, name).await;
+    let answers = ateneo_core::install::Install {
+        domain: "viejo.edu.ec".into(),
+        database: ateneo_core::install::DatabaseSource::File,
+        site_language: "es".into(),
+        timezone: "UTC".into(),
+        timezone_pending: false,
+    };
+    ateneo_core::install::save(pool, &answers, None, OffsetDateTime::now_utc())
+        .await
+        .unwrap();
+    path
+}
+
+fn config_without_server(name: &str) -> PathBuf {
+    let path = temp_path(name);
+    let text = ateneo_core::config::NewConfig {
+        domain: "repositorio.demo.edu.ec".into(),
+        database_url: Some(NO_SERVER_URL.into()),
+    }
+    .to_toml();
+    fs::write(&path, text).unwrap();
+    path
+}
+
+fn admin_create(config: &Path, email: &str, file: &Path) -> Output {
+    ateneo_with(
+        Some(config),
+        &["admin", "create"],
+        &[
+            ("ATENEO_ADMIN_NAME", "Ana Pérez"),
+            ("ATENEO_ADMIN_EMAIL", email),
+            ("ATENEO_ADMIN_PASSWORD_FILE", file.to_str().unwrap()),
+        ],
+    )
+}
+
+async fn count_users(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM users")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
 #[test]
 fn without_subcommand_shows_help() {
     let output = ateneo(None, &[]);
@@ -533,6 +578,180 @@ async fn automatic_init_with_a_taken_email_writes_no_file(pool: PgPool) {
         .await
         .unwrap();
     assert_eq!(users, 1);
+    fs::remove_file(&secret).unwrap();
+}
+
+#[test]
+fn admin_without_subcommand_lists_create() {
+    let help = stdout(&ateneo(None, &[]));
+    assert!(help.contains("admin"), "{help}");
+
+    let output = ateneo(None, &["admin"]);
+
+    assert!(output.status.success());
+    let text = stdout(&output);
+    assert!(text.contains("create"), "{text}");
+    assert!(text.contains("super administrador"), "{text}");
+}
+
+#[test]
+fn admin_create_without_config_points_to_init() {
+    let path = temp_path("admin-no-config");
+
+    let output = ateneo(Some(&path), &["admin", "create"]);
+
+    assert!(!output.status.success());
+    let text = stderr(&output);
+    assert!(text.contains("Ejecuta primero `ateneo init`"), "{text}");
+}
+
+#[test]
+fn admin_create_refuses_the_password_variable_without_showing_it() {
+    let path = config_without_server("admin-password-variable");
+    let secret = "valor-secreto-que-no-se-muestra";
+
+    let output = ateneo_with(
+        Some(&path),
+        &["admin", "create"],
+        &[("ATENEO_ADMIN_PASSWORD", secret)],
+    );
+
+    assert!(!output.status.success());
+    let text = shown(&output);
+    assert!(text.contains("No se usa ATENEO_ADMIN_PASSWORD"), "{text}");
+    assert!(!text.contains(secret), "{text}");
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn admin_create_lists_the_missing_variables() {
+    let path = config_without_server("admin-missing");
+
+    let none = ateneo(Some(&path), &["admin", "create"]);
+    let some = ateneo_with(
+        Some(&path),
+        &["admin", "create"],
+        &[("ATENEO_ADMIN_NAME", "Ana Pérez")],
+    );
+
+    assert!(!none.status.success());
+    let text = stderr(&none);
+    assert!(
+        text.contains("Faltan: ATENEO_ADMIN_NAME, ATENEO_ADMIN_EMAIL, ATENEO_ADMIN_PASSWORD_FILE."),
+        "{text}"
+    );
+    assert!(!some.status.success());
+    let text = stderr(&some);
+    assert!(
+        text.contains("Faltan: ATENEO_ADMIN_EMAIL, ATENEO_ADMIN_PASSWORD_FILE."),
+        "{text}"
+    );
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn admin_create_rejects_a_weak_password_before_connecting() {
+    let path = config_without_server("admin-weak");
+    for (name, password, reason) in [
+        ("short", "corta", "Debe tener al menos 15 caracteres."),
+        ("common", "123456789012345", "Es una contraseña muy común"),
+        (
+            "personal",
+            "la clave de perez es larga",
+            "No puede contener tu nombre ni tu correo.",
+        ),
+        (
+            "site",
+            "entrar a demo.edu.ec rapido",
+            "No puede contener el nombre de Ateneo",
+        ),
+    ] {
+        let secret = secret_file(&format!("admin-weak-{name}-password"), password.as_bytes());
+
+        let output = admin_create(&path, "admin@demo.edu.ec", &secret);
+
+        assert!(!output.status.success(), "{name}");
+        let text = shown(&output);
+        assert!(text.contains(reason), "{text}");
+        assert!(!text.contains(password), "{text}");
+        assert!(!text.contains("PostgreSQL"), "{text}");
+        fs::remove_file(&secret).unwrap();
+    }
+    fs::remove_file(&path).unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn admin_create_without_an_install_creates_nothing(pool: PgPool) {
+    let path = installed(&pool, "admin-not-installed").await;
+    let secret = secret_file("admin-not-installed-password", ADMIN_PASSWORD.as_bytes());
+
+    let output = admin_create(&path, "admin@demo.edu.ec", &secret);
+
+    assert!(!output.status.success());
+    let text = shown(&output);
+    assert!(text.contains("Primero ejecuta `ateneo init`"), "{text}");
+    assert_eq!(count_users(&pool).await, 0);
+    fs::remove_file(&path).unwrap();
+    fs::remove_file(&secret).unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn admin_create_from_variables_counts_the_others_and_rejects_taken_emails(pool: PgPool) {
+    let path = site_installed(&pool, "admin-create").await;
+    let secret = secret_file(
+        "admin-create-password",
+        format!("{ADMIN_PASSWORD}\n").as_bytes(),
+    );
+
+    let first = admin_create(&path, "admin@demo.edu.ec", &secret);
+
+    assert!(first.status.success(), "{}", stderr(&first));
+    let text = shown(&first);
+    assert!(
+        text.contains("se creó la cuenta de super administrador admin@demo.edu.ec"),
+        "{text}"
+    );
+    assert!(text.contains("en los próximos 7 días"), "{text}");
+    assert!(!text.contains("Ya hay"), "{text}");
+    assert!(!text.contains(ADMIN_PASSWORD), "{text}");
+    assert_eq!(
+        ateneo_core::settings::get_text(&pool, "site.state")
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("fresh")
+    );
+    let audited: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM audit_log WHERE action = 'admin.create'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(audited, 1);
+
+    let second = admin_create(&path, "emergencia@demo.edu.ec", &secret);
+
+    assert!(second.status.success(), "{}", stderr(&second));
+    let text = shown(&second);
+    assert!(
+        text.contains("Ya hay 1 super administrador activo; esta será una cuenta de emergencia."),
+        "{text}"
+    );
+
+    let taken = admin_create(&path, "ADMIN@demo.edu.ec", &secret);
+
+    assert!(!taken.status.success());
+    let text = shown(&taken);
+    assert!(
+        text.contains("Ya hay 2 super administradores activos"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Para recuperarla usa `ateneo admin reset`"),
+        "{text}"
+    );
+    assert!(!text.contains(ADMIN_PASSWORD), "{text}");
+    assert_eq!(count_users(&pool).await, 2);
+    fs::remove_file(&path).unwrap();
     fs::remove_file(&secret).unwrap();
 }
 

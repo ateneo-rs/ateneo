@@ -51,6 +51,10 @@ cli-value-help = El valor nuevo
 cli-yes-help = Aplica el cambio sin pedir confirmación
 cli-status-about = Muestra la conexión a la base y las migraciones aplicadas
 cli-status-usage = ateneo status
+cli-admin-about = Gestiona las cuentas de super administrador desde la consola
+cli-admin-usage = ateneo admin <comando>
+cli-admin-create-about = Crea otra cuenta de super administrador, por ejemplo de emergencia
+cli-admin-create-usage = ateneo admin create
 
 config-error-not-found = No existe el archivo { $path }.
 config-error-read = No se pudo leer { $path }: { $detail }
@@ -180,8 +184,21 @@ admin-password-file-empty = El archivo de { $variable } está vacío: { $path }
 admin-password-file-not-text = El archivo de { $variable } no es texto UTF-8: { $path }
 admin-password-file-too-large = El archivo de { $variable } pesa más de { $kib } KiB: { $path }. Una contraseña tiene como máximo { $max } caracteres; revisa que la ruta sea la del archivo correcto.
 admin-variable-invalid = { $variable } no sirve: { $reason }
-admin-summary = Super administrador: { $name } · { $email }
+admin-summary = Super administrador: { $name } ({ $email })
 admin-two-step-reminder = Por seguridad, activa la verificación en dos pasos en los próximos { $days } días.
+admin-create-intro = Nuevo super administrador
+admin-create-connecting = Conectando a PostgreSQL…
+admin-create-not-installed = Ateneo todavía no está instalado en esta base de datos. Primero ejecuta `ateneo init`.
+admin-create-others = { $count ->
+        [one] Ya hay 1 super administrador activo; esta será una cuenta de emergencia.
+       *[other] Ya hay { $count } super administradores activos; esta será una cuenta de emergencia.
+    }
+admin-create-summary-title = Resumen
+admin-create-confirm = ¿Crear este super administrador?
+admin-create-not-confirmed = No se creó la cuenta.
+admin-create-done = Listo: se creó la cuenta de super administrador { $email }.
+admin-create-email-taken = Ese correo ya tiene una cuenta. Para recuperarla usa `ateneo admin reset`.
+admin-create-auto-missing = No hay una terminal para preguntar, así que `ateneo admin create` se configura con variables de entorno. Faltan: { $variables }.
 
 option-domain = Dominio
 option-port = Puerto

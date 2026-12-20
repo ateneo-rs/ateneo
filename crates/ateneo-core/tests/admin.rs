@@ -178,6 +178,23 @@ async fn disabled_super_admins_are_not_counted(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn active_super_admins_counts_only_active_accounts(pool: PgPool) {
+    installed(&pool).await;
+    assert_eq!(admin::active_super_admins(&pool).await.unwrap(), 0);
+
+    let (first, _) = created(create(&pool, EMAIL).await);
+    created(create(&pool, "emergencia@demo.edu.ec").await);
+    assert_eq!(admin::active_super_admins(&pool).await.unwrap(), 2);
+
+    sqlx::query("UPDATE users SET status = 'disabled', disabled_at = now() WHERE id = $1")
+        .bind(first)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(admin::active_super_admins(&pool).await.unwrap(), 1);
+}
+
+#[sqlx::test(migrations = false)]
 async fn an_emergency_account_keeps_a_published_site(pool: PgPool) {
     installed(&pool).await;
     created(create(&pool, EMAIL).await);

@@ -9,6 +9,8 @@ pub const INIT: &str = "init";
 pub const CONFIG: &str = "config";
 pub const SET: &str = "set";
 pub const STATUS: &str = "status";
+pub const ADMIN: &str = "admin";
+pub const CREATE: &str = "create";
 pub const OPTION: &str = "option";
 pub const VALUE: &str = "value";
 pub const YES: &str = "yes";
@@ -90,6 +92,16 @@ pub fn command() -> Command {
             base(Command::new(STATUS), Sections::Options)
                 .about(t("cli-status-about"))
                 .override_usage(t("cli-status-usage")),
+        )
+        .subcommand(
+            base(Command::new(ADMIN), Sections::Commands)
+                .about(t("cli-admin-about"))
+                .override_usage(t("cli-admin-usage"))
+                .subcommand(
+                    base(Command::new(CREATE), Sections::Options)
+                        .about(t("cli-admin-create-about"))
+                        .override_usage(t("cli-admin-create-usage")),
+                ),
         )
 }
 

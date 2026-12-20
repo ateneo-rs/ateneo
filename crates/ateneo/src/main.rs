@@ -53,6 +53,15 @@ async fn main() -> ExitCode {
             _ => config_cmd::menu().await,
         },
         Some((cli::STATUS, _)) => status::run().await,
+        Some((cli::ADMIN, group)) => match group.subcommand() {
+            Some((cli::CREATE, _)) => admin::create().await,
+            _ => {
+                if let Some(help) = command.find_subcommand_mut(cli::ADMIN) {
+                    let _ = help.print_help();
+                }
+                Ok(())
+            }
+        },
         _ => {
             let _ = command.print_help();
             Ok(())

@@ -756,12 +756,14 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Con terminal, si la contraseña no cumple la política, dice el motivo y la vuelve a pedir; si la confirmación no coincide, pide las dos otra vez. El resumen muestra el nombre y el correo, nunca la contraseña.
   - Si el correo ya tiene una cuenta en esa base, no guarda nada, tampoco `ateneo.toml`, y sugiere `admin reset`.
   - Con cuenta, termina con "Listo: Ateneo quedó instalado con tu cuenta de super administrador. Por seguridad, activa la verificación en dos pasos en los próximos 7 días."
-- **`ateneo admin create`:** usa las mismas preguntas y validaciones de `init`, con un resumen "¿Crear este super administrador?".
-  - Si el correo ya existe, sugiere `admin reset`.
-  - Si ya hay otros super admins, lo dice ("Ya hay 2 super administradores; esta será una cuenta de emergencia") y sigue.
+- **`ateneo admin create`:** usa las mismas preguntas y validaciones de `init`, con un resumen "¿Crear este super administrador?". La respuesta por defecto es "no": crea una cuenta con todos los permisos en un sitio que puede estar funcionando, así que pide un sí explícito, como `config`. Si la respuesta es no, dice "No se creó la cuenta." y sale con 130.
+  - Sin `ateneo.toml` usa el mensaje de `config`: "No existe <ruta>. Ejecuta primero `ateneo init`." Con el archivo, pero sin instalación en la base (sin `site.state`), dice "Primero ejecuta `ateneo init`."
+  - Si el correo ya existe, sin distinguir mayúsculas, sugiere `admin reset` y no crea nada.
+  - Si ya hay otros super admins activos, lo dice ("Ya hay 2 super administradores activos; esta será una cuenta de emergencia") y sigue. Cuenta con `admin::active_super_admins`, la misma consulta que usa la auditoría.
+  - En la 0.1 no hay correo ni notificaciones, así que la cuenta nueva solo queda en la auditoría; el aviso a los demás super admins llega con las notificaciones, en una versión posterior.
   - Si el sitio estaba en `install_incomplete`, pasa a `fresh`; una cuenta de emergencia no cambia un sitio que ya está en otro estado.
   - Queda en la auditoría como `admin.create`, con actor consola. Solo guarda el id de la cuenta y cuántos super admins activos había; el correo y el nombre no, porque `audit_log` no se puede borrar.
-  - En modo automático usa las tres `ATENEO_ADMIN_*`; si falta alguna, muestra la lista y los mensajes de ISE, WinRM y Git Bash.
+  - En modo automático usa las tres `ATENEO_ADMIN_*`; si falta alguna, muestra la lista y los mensajes de ISE, WinRM y Git Bash. Lee el archivo y revisa la contraseña con el dominio de `ateneo.toml` antes de conectarse, y no pide `--yes`.
 - **`ateneo admin reset [correo]`:** solo para super admins; a las demás cuentas las restablece un super admin desde el panel (paso 7).
   - Sin correo y con terminal, muestra la lista de super admins para elegir.
   - Pide la nueva contraseña y su confirmación.
@@ -1175,11 +1177,14 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - `ATENEO_ADMIN_PASSWORD` se rechaza sin mostrar su valor;
   - `init` con un correo que ya tiene cuenta no escribe `ateneo.toml`;
   - la contraseña nunca aparece en la salida;
-  - `admin create` funciona con las variables y falla si una contraseña es corta o prohibida, o si el correo está repetido;
+  - `admin create` funciona con las variables, deja `admin.create` en la auditoría y cuenta a los demás super admins activos; falla antes de conectarse si una contraseña es corta, común o tiene el nombre o el dominio, y no crea nada si el correo está repetido;
+  - `admin create` sin `ateneo.toml` o sin instalación remite a `ateneo init`, con variables faltantes muestra la lista, y rechaza `ATENEO_ADMIN_PASSWORD` sin mostrar su valor;
+  - `ateneo admin` muestra la ayuda con `create`;
   - `admin reset` sin `--yes` falla, y con `--yes` quita la verificación y cierra las sesiones;
   - una cuenta que no es super admin se rechaza.
 - **Consola con terminal falsa** (`tests/consola.rs`):
   - `init` y `admin create` en modo completo muestran las preguntas y nunca la contraseña; una contraseña corta y una confirmación distinta se vuelven a pedir;
+  - `admin create` avisa si ya hay otro super admin, crea la cuenta solo con un sí explícito, y en modo sencillo muestra "(s/n) [n]" y no crea nada con "n";
   - en modo sencillo la confirmación va con s/n y las listas con números;
   - en ASCII solo hay ASCII;
   - Ctrl+C en la contraseña da el mensaje y el código 130; en la del super admin, además, no crea tablas ni `ateneo.toml`.

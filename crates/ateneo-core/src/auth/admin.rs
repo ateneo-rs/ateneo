@@ -4,7 +4,7 @@
 use serde_json::json;
 use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 
 use super::authz::SUPER_ADMIN_ROLE;
 use super::context::Context;
@@ -123,6 +123,13 @@ pub async fn prepare(
     }))
 }
 
+pub async fn active_super_admins<'e>(executor: impl PgExecutor<'e>) -> sqlx::Result<i64> {
+    sqlx::query_scalar(COUNT_SQL)
+        .bind(SUPER_ADMIN_ROLE)
+        .fetch_one(executor)
+        .await
+}
+
 pub async fn create_super_admin(
     pool: &PgPool,
     account: &Account,
@@ -148,10 +155,7 @@ pub(crate) async fn insert(
     let Some(state) = settings::get_text(&mut *conn, settings::SITE_STATE).await? else {
         return Ok(Outcome::NotInstalled);
     };
-    let other_super_admins: i64 = sqlx::query_scalar(COUNT_SQL)
-        .bind(SUPER_ADMIN_ROLE)
-        .fetch_one(&mut *conn)
-        .await?;
+    let other_super_admins = active_super_admins(&mut *conn).await?;
     let user_id: Uuid = sqlx::query_scalar(INSERT_USER_SQL)
         .bind(&account.display_name)
         .bind(&account.password_hash)

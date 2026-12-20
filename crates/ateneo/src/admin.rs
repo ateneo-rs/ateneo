@@ -5,15 +5,18 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use ateneo_core::auth::admin::{self, Account, Invalid, NewAdmin};
+use ateneo_core::auth::admin::{self, Account, Invalid, NewAdmin, Outcome};
 use ateneo_core::auth::context::Kind;
 use ateneo_core::auth::mfa;
 use ateneo_core::auth::policy::{self, Problem};
-use ateneo_core::config;
+use ateneo_core::config::{self, Config};
+use ateneo_core::{db, settings};
+use sqlx::types::time::OffsetDateTime;
 
-use crate::exit::{Exit, Prompt, detailed, hash_error};
-use crate::i18n::{t, tr};
+use crate::exit::{Exit, Prompt, db_error, detailed, hash_error};
+use crate::i18n::{t, tr, tr_count};
 use crate::prompt;
+use crate::terminal::{self, is_interactive};
 
 pub const ENV_NAME: &str = "ATENEO_ADMIN_NAME";
 pub const ENV_EMAIL: &str = "ATENEO_ADMIN_EMAIL";
@@ -40,6 +43,98 @@ enum FileProblem {
     Empty,
     NotText,
     TooLarge,
+}
+
+pub async fn create() -> Result<(), Exit> {
+    refuse_password_variable(env_var)?;
+    let path = config::path();
+    if !path.exists() {
+        return Err(Exit::Failed(tr(
+            "config-missing-file",
+            &[("path", path.display().to_string())],
+        )));
+    }
+    let loaded = Config::load()?;
+    let prepared = if is_interactive() {
+        None
+    } else {
+        Some(account_from_env(&loaded.domain).await?)
+    };
+    cliclack::intro(t("admin-create-intro")).or_cancel()?;
+    match create_in(&loaded, prepared).await {
+        Err(Exit::Failed(message)) => {
+            cliclack::outro_cancel(message).or_cancel()?;
+            Err(Exit::Reported)
+        }
+        other => other,
+    }
+}
+
+async fn account_from_env(domain: &str) -> Result<Account, Exit> {
+    let missing = match from_env(env_var) {
+        FromEnv::Set(variables) => return from_variables(&variables, domain).await,
+        FromEnv::Unset => vec![ENV_NAME, ENV_EMAIL, ENV_PASSWORD_FILE],
+        FromEnv::Missing(missing) => missing,
+    };
+    Err(Exit::Failed(terminal::with_reason(
+        "admin create",
+        tr(
+            "admin-create-auto-missing",
+            &[("variables", missing.join(", "))],
+        ),
+    )))
+}
+
+async fn create_in(loaded: &Config, prepared: Option<Account>) -> Result<(), Exit> {
+    let spinner = prompt::spinner(&t("admin-create-connecting"));
+    let pool = match db::connect(&loaded.database).await {
+        Ok(pool) => {
+            spinner.clear();
+            pool
+        }
+        Err(err) => {
+            spinner.clear();
+            return Err(Exit::Failed(db_error(&err)));
+        }
+    };
+    if settings::get_text(&pool, settings::SITE_STATE)
+        .await?
+        .is_none()
+    {
+        return Err(Exit::Failed(t("admin-create-not-installed")));
+    }
+    let others = admin::active_super_admins(&pool).await?;
+    if others > 0 {
+        cliclack::log::warning(tr_count("admin-create-others", others, &[])).or_cancel()?;
+    }
+    let account = match prepared {
+        Some(account) => account,
+        None => {
+            let account = ask(&loaded.domain).await?;
+            cliclack::note(t("admin-create-summary-title"), summary(&account)).or_cancel()?;
+            if !prompt::yes_no(&t("admin-create-confirm"), false)? {
+                cliclack::outro_cancel(t("admin-create-not-confirmed")).or_cancel()?;
+                return Err(Exit::Cancelled);
+            }
+            account
+        }
+    };
+    match admin::create_super_admin(&pool, &account, OffsetDateTime::now_utc()).await? {
+        Outcome::Created { .. } => {
+            let done = tr(
+                "admin-create-done",
+                &[("email", account.email().to_string())],
+            );
+            cliclack::outro(format!("{done} {}", done_reminder())).or_cancel()?;
+            Ok(())
+        }
+        Outcome::EmailTaken => Err(Exit::Failed(t("admin-create-email-taken"))),
+        Outcome::NotInstalled => Err(Exit::Failed(t("admin-create-not-installed"))),
+    }
+}
+
+fn env_var(name: &str) -> Option<String> {
+    std::env::var(name).ok()
 }
 
 pub fn refuse_password_variable(env: impl Fn(&str) -> Option<String>) -> Result<(), Exit> {
