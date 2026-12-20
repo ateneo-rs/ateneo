@@ -725,7 +725,7 @@ Queda aquí hasta que exista el manual.
 - **Pruebas:**
   - En Windows, `create_new` y `replace` dejan exactamente las tres entradas, sin herencia; `replace` vuelve privado un archivo que heredaba permisos; un archivo con lectura para Usuarios se informa con su nombre y su SID; y la clasificación de entradas tiene su prueba pura.
   - En Linux y macOS, `0600` es privado y `0644` no.
-  - De punta a punta en los tres sistemas (`tests/cli.rs`): sin aviso con un archivo privado; con aviso, antes de la conexión, al abrirlo; y después de ejecutar el comando del aviso, sin aviso otra vez.
+  - De punta a punta en los tres sistemas (`tests/cli/status.rs`): sin aviso con un archivo privado; con aviso, antes de la conexión, al abrirlo; y después de ejecutar el comando del aviso, sin aviso otra vez.
 
 ## Autenticación (paso 3)
 
@@ -1182,7 +1182,7 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - una cuenta desactivada, una que no es super admin y una que no existe no se restablecen ni dejan rastro en la auditoría, y la lista solo tiene super admins activos;
   - la contraseña nueva pasa por la misma política, con el nombre y el dominio como contexto.
 - **Auditoría:** cada operación deja su fila; ningún secreto aparece en `details`; UPDATE y DELETE en `audit_log` fallan.
-- **Consola automática** (`tests/cli.rs`):
+- **Consola automática** (`tests/cli/`, un módulo por comando):
   - `init` con las tres variables crea la cuenta y deja `fresh`;
   - `init` sin ninguna instala sin cuenta;
   - `init` con solo alguna da error con la lista;
