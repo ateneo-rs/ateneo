@@ -22,6 +22,7 @@ const CONTROL_C_EXIT: u32 = 0xC000_013A;
 const UNICODE_SYMBOLS: &str = "◆■▲◇┌│└●○◻◼▪─╮├╯↑↓◒◐◓◑□";
 const ADMIN_PASSWORD: &str = "nubes moradas sobre quito";
 const OTHER_PASSWORD: &str = "otra clave distinta y larga";
+const POSTGRES_MARK: &str = "with_postgres";
 #[cfg(windows)]
 const PROBE_VAR: &str = "ATENEO_TEST_CONSOLE_PROBE";
 #[cfg(windows)]
@@ -330,6 +331,72 @@ async fn database_url(pool: &PgPool) -> String {
     format!("{}/{name}", &base[..cut])
 }
 
+fn postgres_mark_problems(source: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let mut uses_postgres = false;
+    for line in source.lines().map(str::trim_start) {
+        if line.starts_with("#[sqlx::test") {
+            uses_postgres = true;
+            continue;
+        }
+        let Some(rest) = line
+            .strip_prefix("async fn ")
+            .or_else(|| line.strip_prefix("fn "))
+        else {
+            continue;
+        };
+        let name = rest
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .next()
+            .unwrap_or_default();
+        let marked = name.contains(POSTGRES_MARK);
+        if uses_postgres && !marked {
+            problems.push(format!(
+                "{name} usa PostgreSQL: agrega {POSTGRES_MARK} al nombre para que los trabajos sin PostgreSQL la salten"
+            ));
+        } else if marked && !uses_postgres {
+            problems.push(format!(
+                "{name} lleva {POSTGRES_MARK} en el nombre pero no es #[sqlx::test]"
+            ));
+        }
+        uses_postgres = false;
+    }
+    problems
+}
+
+#[test]
+fn postgres_tests_carry_the_mark() {
+    let problems = postgres_mark_problems(include_str!("consola.rs"));
+
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn the_mark_check_reads_attributes_on_separate_lines() {
+    let sample = [
+        "#[sqlx::test(migrations = false)]",
+        "#[ignore = \"usa PostgreSQL\"]",
+        "async fn installs_with_postgres(pool: PgPool) {}",
+        "#[sqlx::test(migrations = false)]",
+        "#[ignore = \"usa PostgreSQL\"]",
+        "async fn forgot_the_mark(pool: PgPool) {}",
+        "#[test]",
+        "#[ignore = \"sin PostgreSQL\"]",
+        "fn wrongly_with_postgres() {}",
+        "#[cfg(windows)]",
+        "#[test]",
+        "fn plain_test() {}",
+        "    fn helper_in_an_impl(&self) {}",
+    ]
+    .join("\n");
+
+    let problems = postgres_mark_problems(&sample);
+
+    assert_eq!(problems.len(), 2, "{problems:#?}");
+    assert!(problems[0].starts_with("forgot_the_mark usa PostgreSQL"));
+    assert!(problems[1].starts_with("wrongly_with_postgres lleva with_postgres"));
+}
+
 #[test]
 #[ignore = "usa una terminal simulada; corre en el trabajo consola del CI"]
 fn full_mode_draws_the_frame_with_colors() {
@@ -476,7 +543,7 @@ fn sonda_modo_de_consola() {
 
 #[sqlx::test(migrations = false)]
 #[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
-async fn full_install_in_a_terminal(pool: PgPool) {
+async fn full_install_in_a_terminal_with_postgres(pool: PgPool) {
     let url = database_url(&pool).await;
     let mut session = Session::start("instalacion", &["init"], &[("ATENEO_DATABASE_URL", &url)]);
 
@@ -556,7 +623,7 @@ async fn full_install_in_a_terminal(pool: PgPool) {
 
 #[sqlx::test(migrations = false)]
 #[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
-async fn ctrl_c_on_the_admin_password_writes_nothing(pool: PgPool) {
+async fn ctrl_c_on_the_admin_password_writes_nothing_with_postgres(pool: PgPool) {
     let url = database_url(&pool).await;
     let mut session = Session::start("ctrl-c-admin", &["init"], &[("ATENEO_DATABASE_URL", &url)]);
 

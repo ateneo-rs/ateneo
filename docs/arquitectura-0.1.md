@@ -1183,6 +1183,7 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - en modo sencillo la confirmación va con s/n y las listas con números;
   - en ASCII solo hay ASCII;
   - Ctrl+C en la contraseña da el mensaje y el código 130; en la del super admin, además, no crea tablas ni `ateneo.toml`.
+  - Las pruebas que necesitan PostgreSQL llevan `with_postgres` en el nombre, y los trabajos de consola sin PostgreSQL (Windows y macOS) las saltan con `--skip with_postgres`. La prueba `postgres_tests_carry_the_mark` revisa en los dos sentidos que cada `#[sqlx::test]` lleve la marca y que solo ellas la lleven.
 
 ### Commits
 

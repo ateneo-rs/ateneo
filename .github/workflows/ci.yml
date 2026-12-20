@@ -176,7 +176,7 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: cargo test consola
-        run: cargo test -p ateneo --test consola --locked -- --ignored --skip full_install_in_a_terminal
+        run: cargo test -p ateneo --test consola --locked -- --ignored --skip with_postgres
 
   deny:
     name: cargo-deny
