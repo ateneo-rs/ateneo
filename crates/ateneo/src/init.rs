@@ -4,14 +4,16 @@
 use std::path::Path;
 use std::time::Duration;
 
+use ateneo_core::auth::admin::Account;
 use ateneo_core::config::{self, DatabaseConfig, DatabaseParts, NewConfig};
 use ateneo_core::db::detect::{self, Address};
 use ateneo_core::db::{self, ConnectProblem, Incompatible};
-use ateneo_core::install::{self, DatabaseSource, Install};
+use ateneo_core::install::{self, DatabaseSource, Install, Saved};
 use ateneo_core::settings;
 use sqlx::PgPool;
 use sqlx::types::time::OffsetDateTime;
 
+use crate::admin::{self, FromEnv};
 use crate::exit::{Exit, Prompt, config_error, db_error, query_error};
 use crate::i18n::{t, tr};
 use crate::prompt::{self, Choice};
@@ -42,9 +44,11 @@ struct Answers {
     site_language: String,
     timezone: String,
     timezone_pending: bool,
+    admin: Option<Account>,
 }
 
 pub async fn run() -> Result<(), Exit> {
+    admin::refuse_password_variable(env_var)?;
     let path = config::path();
     if path.exists() {
         return Err(Exit::Failed(tr(
@@ -62,6 +66,7 @@ pub async fn run() -> Result<(), Exit> {
     let domain = ask_domain()?;
     let (pool, database) = connect().await?;
     check_database(&pool).await?;
+    let account = admin::ask(&domain).await?;
     let site_language = ask_site_language()?;
     let timezone = ask_timezone(&pool).await?;
 
@@ -71,6 +76,7 @@ pub async fn run() -> Result<(), Exit> {
         site_language,
         timezone,
         timezone_pending: false,
+        admin: Some(account),
     };
 
     cliclack::note(t("init-summary-title"), summary(&answers, &path)).or_cancel()?;
@@ -96,6 +102,9 @@ fn missing_variables(env: impl Fn(&str) -> Option<String>) -> Vec<String> {
                 ("second", config::ENV_DATABASE_URL_FILE.to_string()),
             ],
         ));
+    }
+    if let FromEnv::Missing(variables) = admin::from_env(&env) {
+        missing.extend(variables.into_iter().map(str::to_string));
     }
     missing
 }
@@ -125,6 +134,10 @@ async fn automatic(path: &Path) -> Result<(), Exit> {
     let url = config::validate_database_url(
         &config::database_url_from_env(env_var)?.unwrap_or_default(),
     )?;
+    let account = match admin::from_env(env_var) {
+        FromEnv::Set(variables) => Some(admin::from_variables(&variables, &domain).await?),
+        FromEnv::Unset | FromEnv::Missing(_) => None,
+    };
 
     cliclack::intro(t("init-intro")).or_cancel()?;
     let docker = Path::new(DOCKER_MARKER).exists();
@@ -141,6 +154,7 @@ async fn automatic(path: &Path) -> Result<(), Exit> {
         site_language,
         timezone,
         timezone_pending,
+        admin: account,
     };
     cliclack::note(t("init-summary-title"), summary(&answers, path)).or_cancel()?;
     finish(&pool, &answers, path).await
@@ -613,9 +627,12 @@ fn summary(answers: &Answers, path: &Path) -> String {
         Database::FromEnvironment { docker: false } => t("init-summary-db-environment"),
         Database::Typed(url) => config::redact_url(url),
     };
-    [
+    let mut lines = vec![
         tr("init-summary-domain", &[("value", answers.domain.clone())]),
         tr("init-summary-database", &[("value", database)]),
+    ];
+    lines.extend(answers.admin.as_ref().map(admin::summary));
+    lines.extend([
         tr(
             "init-summary-site-language",
             &[("value", language_name(&answers.site_language))],
@@ -628,8 +645,8 @@ fn summary(answers: &Answers, path: &Path) -> String {
             "init-summary-file",
             &[("value", path.display().to_string())],
         ),
-    ]
-    .join("\n")
+    ]);
+    lines.join("\n")
 }
 
 async fn finish(pool: &PgPool, answers: &Answers, path: &Path) -> Result<(), Exit> {
@@ -641,10 +658,17 @@ async fn finish(pool: &PgPool, answers: &Answers, path: &Path) -> Result<(), Exi
     spinner.stop(&t("init-migrated"));
 
     let spinner = prompt::spinner(&t("init-saving"));
-    if let Err(err) = save(pool, answers).await {
-        spinner.error(&query_error(&err));
-        return failed();
-    }
+    let saved = match save(pool, answers).await {
+        Ok(Saved::EmailTaken) => {
+            spinner.error(&t("init-email-taken"));
+            return failed();
+        }
+        Ok(saved) => saved,
+        Err(err) => {
+            spinner.error(&query_error(&err));
+            return failed();
+        }
+    };
 
     let new_config = NewConfig {
         domain: answers.domain.clone(),
@@ -663,11 +687,17 @@ async fn finish(pool: &PgPool, answers: &Answers, path: &Path) -> Result<(), Exi
     }
     spinner.stop(&tr("init-saved", &[("path", path.display().to_string())]));
 
-    cliclack::outro(t("init-next-step")).or_cancel()?;
+    let closing = match saved {
+        Saved::WithAdmin { .. } => {
+            format!("{} {}", t("init-done-with-admin"), admin::done_reminder())
+        }
+        Saved::Installed | Saved::EmailTaken => t("init-next-step"),
+    };
+    cliclack::outro(closing).or_cancel()?;
     Ok(())
 }
 
-async fn save(pool: &PgPool, answers: &Answers) -> sqlx::Result<()> {
+async fn save(pool: &PgPool, answers: &Answers) -> sqlx::Result<Saved> {
     let database = match answers.database {
         Database::FromEnvironment { docker: true } => DatabaseSource::Docker,
         Database::FromEnvironment { docker: false } => DatabaseSource::Environment,
@@ -682,11 +712,10 @@ async fn save(pool: &PgPool, answers: &Answers) -> sqlx::Result<()> {
             timezone: answers.timezone.clone(),
             timezone_pending: answers.timezone_pending,
         },
-        None,
+        answers.admin.as_ref(),
         OffsetDateTime::now_utc(),
     )
     .await
-    .map(|_| ())
 }
 
 fn failed() -> Result<(), Exit> {
@@ -904,6 +933,27 @@ mod tests {
                 ("ATENEO_DOMAIN", "a.edu"),
                 ("ATENEO_DATABASE_URL", ""),
                 ("ATENEO_DATABASE_URL_FILE", "/run/secrets/db")
+            ]))
+            .is_empty()
+        );
+        assert_eq!(
+            missing_variables(env(&[
+                ("ATENEO_DOMAIN", "a.edu"),
+                ("ATENEO_DATABASE_URL", "x"),
+                ("ATENEO_ADMIN_EMAIL", "admin@a.edu")
+            ])),
+            vec![
+                "ATENEO_ADMIN_NAME".to_string(),
+                "ATENEO_ADMIN_PASSWORD_FILE".to_string()
+            ]
+        );
+        assert!(
+            missing_variables(env(&[
+                ("ATENEO_DOMAIN", "a.edu"),
+                ("ATENEO_DATABASE_URL", "x"),
+                ("ATENEO_ADMIN_NAME", "Ana"),
+                ("ATENEO_ADMIN_EMAIL", "admin@a.edu"),
+                ("ATENEO_ADMIN_PASSWORD_FILE", "/run/secrets/admin")
             ]))
             .is_empty()
         );

@@ -5,6 +5,7 @@ use std::io;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use ateneo_core::auth::hashing::HashError;
 use ateneo_core::config::{ConfigError, InvalidReason};
 use ateneo_core::db::{ConnectProblem, DbError};
 use ateneo_core::settings;
@@ -207,4 +208,12 @@ pub fn query_error(err: &sqlx::Error) -> String {
 
 pub fn terminal_error(err: &io::Error) -> String {
     with_detail(t("error-terminal"), err)
+}
+
+pub fn hash_error(err: &HashError) -> String {
+    with_detail(t("error-hash"), err)
+}
+
+pub fn detailed(message: String, detail: &io::Error) -> String {
+    with_detail(message, detail)
 }

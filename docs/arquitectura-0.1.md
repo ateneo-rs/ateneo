@@ -752,6 +752,10 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - con `ATENEO_ADMIN_NAME`, `ATENEO_ADMIN_EMAIL` y `ATENEO_ADMIN_PASSWORD_FILE`, crea la cuenta;
   - sin ninguna de las tres, instala sin cuenta, deja el sitio en `install_incomplete` y termina con "Siguiente paso: `ateneo admin create`";
   - con solo alguna, da error con la lista de las que faltan.
+  - El archivo se lee y la contraseña se revisa antes de conectarse a la base, así que una contraseña rechazada no escribe nada.
+  - Con terminal, si la contraseña no cumple la política, dice el motivo y la vuelve a pedir; si la confirmación no coincide, pide las dos otra vez. El resumen muestra el nombre y el correo, nunca la contraseña.
+  - Si el correo ya tiene una cuenta en esa base, no guarda nada, tampoco `ateneo.toml`, y sugiere `admin reset`.
+  - Con cuenta, termina con "Listo: Ateneo quedó instalado con tu cuenta de super administrador. Por seguridad, activa la verificación en dos pasos en los próximos 7 días."
 - **`ateneo admin create`:** usa las mismas preguntas y validaciones de `init`, con un resumen "¿Crear este super administrador?".
   - Si el correo ya existe, sugiere `admin reset`.
   - Si ya hay otros super admins, lo dice ("Ya hay 2 super administradores; esta será una cuenta de emergencia") y sigue.
@@ -770,7 +774,13 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Ni la cuenta preparada ni los datos de entrada implementan `Debug`, así que la contraseña y su hash no se pueden imprimir por error.
   - `create_super_admin` toma el mismo candado de los roles, crea la cuenta del personal con su correo principal (sin verificar, porque la consola no envía correos), le da el rol de super admin y empieza sus 7 días de gracia. Sin instalación responde `NotInstalled`, y con un correo repetido, sin distinguir mayúsculas, responde `EmailTaken` sin escribir nada.
   - `install::save` recibe la cuenta opcional y guarda la instalación y la cuenta en la misma transacción; si el correo está repetido, no guarda nada.
-- **La contraseña sin terminal** solo se lee de `ATENEO_ADMIN_PASSWORD_FILE`, nunca de una variable ni de la línea de comandos. Del archivo solo se quita un salto de línea final (`\n` o `\r\n`).
+- **La contraseña sin terminal** solo se lee de `ATENEO_ADMIN_PASSWORD_FILE`, nunca de una variable ni de la línea de comandos.
+  - Del archivo solo se quita un salto de línea final (`\n` o `\r\n`); los espacios se conservan.
+  - Se leen como máximo 4 KiB, sin leer el archivo entero: si pesa más, es un error, porque una contraseña tiene como máximo 256 caracteres. Un archivo vacío, que no existe o que no es texto UTF-8 también da error.
+  - Los errores dicen la variable y la ruta, nunca el contenido del archivo.
+  - Si `ATENEO_ADMIN_PASSWORD` tiene valor, `init` y `admin create` se detienen antes de hacer nada, con o sin terminal, y explican cómo usar el archivo. El mensaje no muestra el valor.
+  - **Por qué nunca en una variable de entorno:** otros procesos del mismo usuario pueden leerla (en Linux, en `/proc/<pid>/environ`); aparece en `docker inspect` y en `docker compose config`; la heredan los procesos hijos; y puede quedar en los registros del CI, en el historial de la shell (`export …`) o en los informes de fallos.
+  - **Recomendación:** un archivo con permisos `600` o un secreto de Docker (`/run/secrets/…`), borrado después de instalar. Ateneo no exige ni revisa los permisos del archivo, porque los secretos de Docker suelen montarse con `444`.
 - **`ateneo status`:** agrega los super admins activos, cuántas cuentas que deben tener verificación en dos pasos la tienen (por ejemplo, "1 de 2"), cuántas están en días de gracia y cuántas ya los pasaron. Si no hay ningún super admin, avisa con "Ejecuta `ateneo admin create`".
 
 ### Contraseñas
@@ -1160,14 +1170,19 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - `init` con las tres variables crea la cuenta y deja `fresh`;
   - `init` sin ninguna instala sin cuenta;
   - `init` con solo alguna da error con la lista;
+  - `init` con una contraseña corta, común, con el nombre o con el dominio falla antes de conectarse y sin `ateneo.toml`;
+  - el archivo con `\r\n` guarda la contraseña sin el salto de línea, y un archivo que no existe, vacío o de más de 4 KiB da error con la ruta y sin el contenido;
+  - `ATENEO_ADMIN_PASSWORD` se rechaza sin mostrar su valor;
+  - `init` con un correo que ya tiene cuenta no escribe `ateneo.toml`;
+  - la contraseña nunca aparece en la salida;
   - `admin create` funciona con las variables y falla si una contraseña es corta o prohibida, o si el correo está repetido;
   - `admin reset` sin `--yes` falla, y con `--yes` quita la verificación y cierra las sesiones;
   - una cuenta que no es super admin se rechaza.
 - **Consola con terminal falsa** (`tests/consola.rs`):
-  - `init` y `admin create` en modo completo muestran las preguntas y nunca la contraseña;
-  - en modo sencillo la confirmación va con números;
+  - `init` y `admin create` en modo completo muestran las preguntas y nunca la contraseña; una contraseña corta y una confirmación distinta se vuelven a pedir;
+  - en modo sencillo la confirmación va con s/n y las listas con números;
   - en ASCII solo hay ASCII;
-  - Ctrl+C en la contraseña da el mensaje y el código 130.
+  - Ctrl+C en la contraseña da el mensaje y el código 130; en la del super admin, además, no crea tablas ni `ateneo.toml`.
 
 ### Commits
 
@@ -1179,9 +1194,10 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
 6. En dos commits:
    - 6a. `feat(auth): add roles, permissions and delegation`
    - 6b. `feat(auth): require two-step verification for sensitive roles`, con los 15 minutos sin uso para las cuentas con permisos sensibles.
-7. En dos commits:
+7. En tres commits:
    - 7a. `feat(auth): add super admin creation to the core`, con `auth::admin` y la cuenta opcional en `install::save`.
-   - 7b. `feat(cli): add admin create and the super admin questions in init`
+   - 7b. `feat(cli): add the super admin questions in init`, con las preguntas compartidas y `ATENEO_ADMIN_PASSWORD_FILE`.
+   - 7c. `feat(cli): add admin create`, con `admin::active_super_admins` en el núcleo.
 8. `feat(cli): add admin reset`
 9. `feat(status): show super admins and two-step verification`
 10. `docs(architecture): mark step 3 as done`, después del CI en verde.

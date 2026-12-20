@@ -20,6 +20,8 @@ const CANCELLED_CODE: u32 = 130;
 #[cfg(windows)]
 const CONTROL_C_EXIT: u32 = 0xC000_013A;
 const UNICODE_SYMBOLS: &str = "◆■▲◇┌│└●○◻◼▪─╮├╯↑↓◒◐◓◑□";
+const ADMIN_PASSWORD: &str = "nubes moradas sobre quito";
+const OTHER_PASSWORD: &str = "otra clave distinta y larga";
 #[cfg(windows)]
 const PROBE_VAR: &str = "ATENEO_TEST_CONSOLE_PROBE";
 #[cfg(windows)]
@@ -36,6 +38,10 @@ const REMOVED_VARS: &[&str] = &[
     "ATENEO_ASCII",
     "ATENEO_SITE_LANGUAGE",
     "ATENEO_TIMEZONE",
+    "ATENEO_ADMIN_NAME",
+    "ATENEO_ADMIN_EMAIL",
+    "ATENEO_ADMIN_PASSWORD",
+    "ATENEO_ADMIN_PASSWORD_FILE",
     "MSYSTEM",
     "NO_COLOR",
     "CLICOLOR",
@@ -478,6 +484,22 @@ async fn full_install_in_a_terminal(pool: PgPool) {
     session.type_line("");
     session.wait_for("Dominio del repositorio");
     session.type_line("repositorio.ejemplo.edu");
+    session.wait_for("Nombre completo del super administrador");
+    session.type_line("Ana Pérez");
+    session.wait_for("Correo del super administrador");
+    session.type_line("admin@ejemplo.edu");
+    session.wait_for("Contraseña del super administrador");
+    session.type_line("corta");
+    session.wait_for("Debe tener al menos 15 caracteres.");
+    session.settle();
+    session.type_line(ADMIN_PASSWORD);
+    session.wait_for("Repite la contraseña");
+    session.type_line(OTHER_PASSWORD);
+    session.wait_for("Las contraseñas no coinciden.");
+    session.settle();
+    session.type_line(ADMIN_PASSWORD);
+    session.settle();
+    session.type_line(ADMIN_PASSWORD);
     session.wait_for("Idioma principal del sitio");
     session.type_line("");
     session.wait_for("Zona horaria");
@@ -487,8 +509,15 @@ async fn full_install_in_a_terminal(pool: PgPool) {
         session.type_line("America/Guayaquil");
     }
     session.wait_for("¿Todo correcto?");
+    assert!(
+        session
+            .contents()
+            .contains("Super administrador: Ana Pérez · admin@ejemplo.edu"),
+        "{}",
+        session.contents()
+    );
     session.type_line("");
-    session.wait_for("Siguiente paso: ateneo admin create");
+    session.wait_for("Listo: Ateneo quedó instalado con tu cuenta de super administrador.");
     let status = session.finish();
 
     let screen = session.contents();
@@ -506,10 +535,56 @@ async fn full_install_in_a_terminal(pool: PgPool) {
     for shown in [&screen, &raw, &text] {
         assert!(!shown.contains(&secret), "{shown}");
         assert!(!shown.contains(&url), "{shown}");
+        assert!(!shown.contains(ADMIN_PASSWORD), "{shown}");
+        assert!(!shown.contains(OTHER_PASSWORD), "{shown}");
     }
     let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
         .fetch_one(&pool)
         .await
         .unwrap();
     assert!(applied > 0);
+    let (name, state): (String, String) = sqlx::query_as(
+        "SELECT u.display_name, (SELECT value #>> '{}' FROM settings WHERE key = 'site.state') \
+         FROM users u JOIN user_emails e ON e.user_id = u.id WHERE e.email = 'admin@ejemplo.edu'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(name, "Ana Pérez");
+    assert_eq!(state, "fresh");
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
+async fn ctrl_c_on_the_admin_password_writes_nothing(pool: PgPool) {
+    let url = database_url(&pool).await;
+    let mut session = Session::start("ctrl-c-admin", &["init"], &[("ATENEO_DATABASE_URL", &url)]);
+
+    session.wait_for("Idioma del instalador");
+    session.type_line("");
+    session.wait_for("Dominio del repositorio");
+    session.type_line("repositorio.ejemplo.edu");
+    session.wait_for("Nombre completo del super administrador");
+    session.type_line("Ana Pérez");
+    session.wait_for("Correo del super administrador");
+    session.type_line("admin@ejemplo.edu");
+    session.wait_for("Contraseña del super administrador");
+    session.send(ADMIN_PASSWORD.as_bytes());
+    session.settle();
+    session.send(b"\x03");
+    let status = session.finish();
+
+    let screen = session.contents();
+    let raw = String::from_utf8_lossy(&session.raw).into_owned();
+    assert_eq!(status.exit_code(), CANCELLED_CODE, "{screen}");
+    assert!(screen.contains("Cancelado. No se cambió nada."), "{screen}");
+    assert!(!raw.contains(ADMIN_PASSWORD), "{raw}");
+    assert!(!session.config.exists());
+    let tables: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.tables WHERE table_name = 'users'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(tables, 0);
 }
