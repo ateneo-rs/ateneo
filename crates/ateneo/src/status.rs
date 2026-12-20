@@ -4,15 +4,19 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use ateneo_core::auth::mfa::{self, RequiredAccount, State};
 use ateneo_core::auth::two_factor;
 use ateneo_core::config::{self, Config, FileAccess};
 use ateneo_core::db;
 use ateneo_core::settings;
+use sqlx::PgPool;
+use sqlx::types::time::OffsetDateTime;
 
 use crate::exit::{Exit, config_error, db_error, query_error};
 use crate::i18n::{t, tr, tr_count};
 
 const SLOW_CONNECTION: Duration = Duration::from_secs(1);
+const PENDING_NAMES_SHOWN: usize = 10;
 #[cfg(windows)]
 const SYSTEM_SID: &str = "S-1-5-18";
 #[cfg(windows)]
@@ -157,6 +161,8 @@ pub async fn run() -> Result<(), Exit> {
         println!("{}", tr("status-timezone", &[("value", timezone)]));
     }
 
+    accounts(&pool).await?;
+
     let path = config::path();
     let key = match config::encryption_key(&path) {
         Ok(key) => key,
@@ -187,6 +193,101 @@ pub async fn run() -> Result<(), Exit> {
 
 fn warning(message: String) -> String {
     tr("warning-line", &[("message", message)])
+}
+
+async fn accounts(pool: &PgPool) -> Result<(), Exit> {
+    let accounts = mfa::required_accounts(pool, OffsetDateTime::now_utc()).await?;
+    println!();
+    for line in account_lines(&accounts) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn account_lines(accounts: &[RequiredAccount]) -> Vec<String> {
+    let mut lines = Vec::new();
+    let super_admins: Vec<&RequiredAccount> = accounts
+        .iter()
+        .filter(|account| account.super_admin)
+        .collect();
+    if super_admins.is_empty() {
+        lines.push(t("status-super-admins-none"));
+        lines.push(warning(t("status-no-super-admin")));
+    } else {
+        lines.push(tr(
+            "status-super-admins",
+            &[("count", super_admins.len().to_string())],
+        ));
+        lines.extend(super_admins.iter().map(|account| account_line(account)));
+    }
+
+    let pending: Vec<&RequiredAccount> = accounts
+        .iter()
+        .filter(|account| !account.super_admin && account.state != State::Enabled)
+        .collect();
+    if !pending.is_empty() {
+        lines.push(t("status-pending-accounts"));
+        lines.extend(
+            pending
+                .iter()
+                .take(PENDING_NAMES_SHOWN)
+                .map(|account| account_line(account)),
+        );
+        let hidden = pending.len().saturating_sub(PENDING_NAMES_SHOWN);
+        if hidden > 0 {
+            lines.push(tr("status-pending-more", &[("count", hidden.to_string())]));
+        }
+    }
+
+    let summary = mfa::summary(accounts);
+    if summary.required == 0 {
+        lines.push(t("status-two-factor-none-required"));
+    } else {
+        lines.push(tr_count(
+            "status-two-factor-summary",
+            count(summary.required),
+            &[
+                ("enabled", summary.enabled.to_string()),
+                ("grace", summary.grace.to_string()),
+                ("overdue", summary.overdue.to_string()),
+            ],
+        ));
+    }
+    if summary.overdue > 0 {
+        lines.push(warning(tr_count(
+            "status-two-factor-overdue",
+            count(summary.overdue),
+            &[],
+        )));
+    }
+    lines
+}
+
+fn account_line(account: &RequiredAccount) -> String {
+    let who = match &account.email {
+        Some(email) => tr(
+            "status-account",
+            &[
+                ("name", account.display_name.clone()),
+                ("email", email.clone()),
+            ],
+        ),
+        None => account.display_name.clone(),
+    };
+    match account.state {
+        State::Enabled => tr("status-account-enabled", &[("account", who)]),
+        State::Grace { days_left } => tr_count(
+            "status-account-grace",
+            i64::from(days_left),
+            &[("account", who)],
+        ),
+        State::Overdue => tr("status-account-overdue", &[("account", who)]),
+        State::NotRequired => who,
+    }
+}
+
+fn count(value: usize) -> i64 {
+    i64::try_from(value).unwrap_or(i64::MAX)
 }
 
 fn slow_localhost(windows: bool, localhost: bool, elapsed: Duration) -> bool {
@@ -288,7 +389,76 @@ fn site_state(state: Option<String>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use sqlx::types::Uuid;
+
     use super::*;
+
+    fn account(name: &str, super_admin: bool, state: State) -> RequiredAccount {
+        RequiredAccount {
+            user_id: Uuid::nil(),
+            display_name: name.to_string(),
+            email: Some(format!("{}@uce.edu.ec", name.to_lowercase())),
+            super_admin,
+            state,
+        }
+    }
+
+    #[test]
+    fn the_account_lines_list_super_admins_and_at_most_ten_pending_accounts() {
+        let mut accounts = vec![
+            account("Ana", true, State::Enabled),
+            account("Luis", true, State::Grace { days_left: 1 }),
+            account("Rosa", false, State::Enabled),
+        ];
+        accounts.extend((1..=12).map(|n| account(&format!("Persona{n}"), false, State::Overdue)));
+
+        let lines = account_lines(&accounts);
+
+        assert_eq!(lines.len(), 17, "{lines:#?}");
+        assert_eq!(lines[0], "Super administradores activos: 2");
+        assert_eq!(
+            lines[1],
+            "  ✔ Ana (ana@uce.edu.ec): verificación en dos pasos activa"
+        );
+        assert_eq!(
+            lines[2],
+            "  · Luis (luis@uce.edu.ec): en días de gracia, le queda 1 día"
+        );
+        assert_eq!(
+            lines[3],
+            "Otras cuentas que deben activar la verificación en dos pasos:"
+        );
+        assert_eq!(
+            lines[4],
+            "  ✖ Persona1 (persona1@uce.edu.ec): sin verificación en dos pasos y con los días de gracia vencidos"
+        );
+        assert!(lines[13].contains("Persona10"), "{lines:#?}");
+        assert_eq!(lines[14], "  y 2 más");
+        assert!(
+            !lines.iter().any(|line| line.contains("Rosa")),
+            "{lines:#?}"
+        );
+        assert_eq!(
+            lines[15],
+            "Verificación en dos pasos obligatoria: 2 de 15 cuentas la tienen, 1 en días de gracia y 12 con los días de gracia vencidos"
+        );
+        assert!(
+            lines[16].starts_with("Aviso: 12 cuentas pasaron sus días de gracia"),
+            "{lines:#?}"
+        );
+    }
+
+    #[test]
+    fn without_super_admins_the_account_lines_ask_for_admin_create() {
+        assert_eq!(
+            account_lines(&[]),
+            vec![
+                "Super administradores activos: ninguno",
+                "Aviso: no hay ningún super administrador activo. Ejecuta `ateneo admin create`.",
+                "Verificación en dos pasos obligatoria: ninguna cuenta la necesita",
+            ]
+        );
+    }
 
     #[test]
     fn warns_only_for_slow_localhost_on_windows() {

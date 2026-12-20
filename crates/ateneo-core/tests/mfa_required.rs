@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use ateneo_core::auth::authz::{self, Check};
 use ateneo_core::auth::keys::EncryptionKey;
-use ateneo_core::auth::mfa::{self, GRACE_DAYS, State};
+use ateneo_core::auth::mfa::{self, GRACE_DAYS, State, Summary};
 use ateneo_core::auth::permission::Permission;
 use ateneo_core::auth::roles::{self, RoleOutcome};
 use ateneo_core::auth::session::{self, Client};
@@ -444,5 +444,73 @@ async fn a_date_in_the_future_goes_back_to_now(pool: PgPool) {
     assert_eq!(
         check(&pool, carla, at(7 * DAY)).await,
         Check::TwoFactorRequired
+    );
+}
+
+#[sqlx::test(migrations = false)]
+async fn required_accounts_lists_each_state_and_counts_them(pool: PgPool) {
+    setup(&pool).await;
+    let ana = super_admin(&pool).await;
+    enable(&pool, ana, at(0)).await;
+    let admin = builtin(&pool, "admin").await;
+    let carla = person(&pool, "Carla Ruiz").await;
+    give(&pool, carla, admin).await;
+    set_since(&pool, carla, at(5 * DAY)).await;
+    let pedro = person(&pool, "Pedro Vega").await;
+    give(&pool, pedro, admin).await;
+    set_since(&pool, pedro, at(0)).await;
+    let luis = person(&pool, "Luis Mora").await;
+    give(&pool, luis, admin).await;
+    sqlx::query("DELETE FROM user_emails WHERE user_id = $1")
+        .bind(luis)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let eva = person(&pool, "Eva Soto").await;
+    give(&pool, eva, builtin(&pool, "depositor").await).await;
+    let rosa = person(&pool, "Rosa Gil").await;
+    give(&pool, rosa, admin).await;
+    sqlx::query("UPDATE users SET status = 'disabled', disabled_at = now() WHERE id = $1")
+        .bind(rosa)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let accounts = mfa::required_accounts(&pool, at(8 * DAY)).await.unwrap();
+
+    let mut found: Vec<(Uuid, bool, State)> = accounts
+        .iter()
+        .map(|account| (account.user_id, account.super_admin, account.state))
+        .collect();
+    found.sort_by_key(|(id, _, _)| *id);
+    let mut expected = vec![
+        (ana, true, State::Enabled),
+        (carla, false, State::Grace { days_left: 4 }),
+        (pedro, false, State::Overdue),
+        (
+            luis,
+            false,
+            State::Grace {
+                days_left: GRACE_DAYS,
+            },
+        ),
+    ];
+    expected.sort_by_key(|(id, _, _)| *id);
+    assert_eq!(found, expected);
+    assert_eq!(accounts.last().map(|account| account.user_id), Some(luis));
+    assert!(
+        accounts
+            .iter()
+            .all(|account| { (account.user_id == luis) == account.email.is_none() })
+    );
+    assert_eq!(since(&pool, luis).await, None);
+    assert_eq!(
+        mfa::summary(&accounts),
+        Summary {
+            required: 4,
+            enabled: 1,
+            grace: 2,
+            overdue: 1,
+        }
     );
 }

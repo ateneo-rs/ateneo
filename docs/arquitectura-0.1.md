@@ -792,7 +792,12 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - Si `ATENEO_ADMIN_PASSWORD` tiene valor, `init` y `admin create` se detienen antes de hacer nada, con o sin terminal, y explican cómo usar el archivo. El mensaje no muestra el valor.
   - **Por qué nunca en una variable de entorno:** otros procesos del mismo usuario pueden leerla (en Linux, en `/proc/<pid>/environ`); aparece en `docker inspect` y en `docker compose config`; la heredan los procesos hijos; y puede quedar en los registros del CI, en el historial de la shell (`export …`) o en los informes de fallos.
   - **Recomendación:** un archivo con permisos `600` o un secreto de Docker (`/run/secrets/…`), borrado después de instalar. Ateneo no exige ni revisa los permisos del archivo, porque los secretos de Docker suelen montarse con `444`.
-- **`ateneo status`:** agrega los super admins activos, cuántas cuentas que deben tener verificación en dos pasos la tienen (por ejemplo, "1 de 2"), cuántas están en días de gracia y cuántas ya los pasaron. Si no hay ningún super admin, avisa con "Ejecuta `ateneo admin create`".
+- **`ateneo status`:** después de la zona horaria muestra las cuentas que deben tener verificación en dos pasos, con `mfa::required_accounts` (commit 9), sin escribir nada en la base:
+  - los super admins activos, cada uno con su nombre, su correo y si tiene la verificación activa, cuántos días de gracia le quedan o si ya los pasó. Si no hay ninguno, lo avisa con "Ejecuta `ateneo admin create`";
+  - las demás cuentas activas con permisos sensibles, por nombre, solo si están en gracia o ya la pasaron, hasta 10 y después "y N más". Las que ya la tienen activa solo entran en el conteo;
+  - el conteo, por ejemplo "1 de 3 cuentas la tienen, 1 en días de gracia y 1 con los días de gracia vencidos", con `mfa::summary`, el mismo que usará el Inicio del panel;
+  - si alguna pasó sus días de gracia, un aviso de que solo puede activarla o salir.
+  - Una cuenta sin fecha de gracia (un rol dado por SQL directo) se muestra con 7 días, como la calcula `mfa::state`; la fecha se guarda en su primer acceso.
 
 ### Contraseñas
 
@@ -1133,7 +1138,8 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - una cuenta sin permisos sensibles nunca se bloquea;
   - un rol sensible dado por SQL directo, sin fecha, empieza la gracia en el primer acceso y bloquea a los 7 días de ese acceso;
   - una fecha 30 días en el futuro vuelve al momento actual, con 7 días restantes;
-  - `admin reset` la vuelve a empezar (commit 8).
+  - `admin reset` la vuelve a empezar (commit 8);
+  - `required_accounts` da a cada cuenta su estado (activa, en gracia con sus días, vencida, y 7 días sin fecha y sin escribirla), incluye una cuenta sin correo principal y deja afuera a las que no tienen permisos sensibles y a las desactivadas; `summary` cuenta cada estado (commit 9).
 - **Sesiones (con reloj simulado):**
   - en la base solo hay hashes;
   - sigue a los 29 minutos sin uso y vence a los 31, y vence a las 12 horas aunque se use;
@@ -1198,7 +1204,8 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
   - `admin reset` sin `ateneo.toml` o sin instalación remite a `ateneo init`, con variables faltantes muestra la lista, rechaza `ATENEO_ADMIN_PASSWORD` sin mostrar su valor y da error si el argumento y `ATENEO_ADMIN_EMAIL` son correos distintos;
   - una cuenta que no es super admin, una desactivada y un correo sin cuenta se rechazan sin cambiar nada, y una contraseña corta o con el nombre se rechaza sin cambiar nada;
   - con la clave en `ateneo.toml` borra los intentos fallidos; sin la clave los deja, avisa antes y después, y `ateneo.toml` queda igual, sin clave; con una clave inválida se detiene sin mostrarla;
-  - en los dos casos `ateneo.toml` queda idéntico byte a byte.
+  - en los dos casos `ateneo.toml` queda idéntico byte a byte;
+  - `status` sin super admins avisa con "Ejecuta `ateneo admin create`"; con super admins los lista en orden con su estado, después las demás cuentas pendientes, el conteo "1 de 3" y el aviso de gracia vencida.
 - **Consola con terminal falsa** (`tests/consola.rs`):
   - `init` y `admin create` en modo completo muestran las preguntas y nunca la contraseña; una contraseña corta y una confirmación distinta se vuelven a pedir;
   - `admin create` avisa si ya hay otro super admin, crea la cuenta solo con un sí explícito, y en modo sencillo muestra "(s/n) [n]" y no crea nada con "n";

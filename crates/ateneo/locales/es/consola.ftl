@@ -290,6 +290,27 @@ status-migrations-hint = Las migraciones pendientes se aplicarán al iniciar el 
 status-site-state = Estado del sitio: { $value }
 status-timezone = Zona horaria: { $value }
 status-timezone-pending = Zona horaria: { $value } (pendiente: no se pudo elegir al instalar). Cámbiala con `ateneo config set site.timezone <zona> --yes`.
+status-super-admins = Super administradores activos: { $count }
+status-super-admins-none = Super administradores activos: ninguno
+status-no-super-admin = no hay ningún super administrador activo. Ejecuta `ateneo admin create`.
+status-account = { $name } ({ $email })
+status-account-enabled = {"  "}✔ { $account }: verificación en dos pasos activa
+status-account-grace = {"  "}· { $account }: en días de gracia, { $count ->
+        [one] le queda 1 día
+       *[other] le quedan { $count } días
+    }
+status-account-overdue = {"  "}✖ { $account }: sin verificación en dos pasos y con los días de gracia vencidos
+status-pending-accounts = Otras cuentas que deben activar la verificación en dos pasos:
+status-pending-more = {"  "}y { $count } más
+status-two-factor-summary = Verificación en dos pasos obligatoria: { $enabled } de { $count ->
+        [one] 1 cuenta la tiene
+       *[other] { $count } cuentas la tienen
+    }, { $grace } en días de gracia y { $overdue } con los días de gracia vencidos
+status-two-factor-none-required = Verificación en dos pasos obligatoria: ninguna cuenta la necesita
+status-two-factor-overdue = { $count ->
+        [one] 1 cuenta pasó sus días de gracia sin activar la verificación en dos pasos: solo puede activarla o salir.
+       *[other] { $count } cuentas pasaron sus días de gracia sin activar la verificación en dos pasos: solo pueden activarla o salir.
+    }
 status-encryption-key-invalid = la clave de cifrado de ateneo.toml no es válida: { $detail }
 status-two-factor-key-missing = { $count ->
         [one] 1 cuenta tiene la verificación en dos pasos guardada con una clave de cifrado que ya no está en { $path }. Esa persona no podrá entrar con su código.

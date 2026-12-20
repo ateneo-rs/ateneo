@@ -5,10 +5,16 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use ateneo_core::auth::admin;
 use serde_json::json;
 use sqlx::PgPool;
+use sqlx::types::Uuid;
+use sqlx::types::time::OffsetDateTime;
 
-use crate::{ateneo, installed, installed_with_pending_utc, stderr, stdout, temp_path};
+use crate::{
+    ADMIN_PASSWORD, ateneo, installed, installed_with_pending_utc, site_installed, stderr, stdout,
+    temp_path,
+};
 
 #[sqlx::test(migrations = false)]
 async fn status_shows_connection_and_migrations(pool: PgPool) {
@@ -25,7 +31,88 @@ async fn status_shows_connection_and_migrations(pool: PgPool) {
     assert!(text.contains("0001 settings audit log"));
     assert!(text.contains("Migraciones pendientes: ninguna"));
     assert!(text.contains("instalación incompleta"));
+    assert!(
+        text.contains("Super administradores activos: ninguno"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "Aviso: no hay ningún super administrador activo. Ejecuta `ateneo admin create`."
+        ),
+        "{text}"
+    );
     assert!(!text.contains(":ateneo@"));
+    fs::remove_file(&path).unwrap();
+}
+
+async fn super_admin(pool: &PgPool, display_name: &str, email: &str) -> Uuid {
+    let new = admin::NewAdmin {
+        display_name,
+        email,
+        password: ADMIN_PASSWORD,
+    };
+    let account = admin::prepare(&new, "viejo.edu.ec").await.unwrap().unwrap();
+    match admin::create_super_admin(pool, &account, OffsetDateTime::now_utc())
+        .await
+        .unwrap()
+    {
+        admin::Outcome::Created { user_id, .. } => user_id,
+        other => panic!("expected a new account, got {other:?}"),
+    }
+}
+
+async fn run_sql(pool: &PgPool, sql: &'static str, user_id: Uuid) {
+    sqlx::query(sql).bind(user_id).execute(pool).await.unwrap();
+}
+
+#[sqlx::test(migrations = false)]
+async fn status_lists_the_super_admins_and_two_step_verification(pool: PgPool) {
+    let path = site_installed(&pool, "status-accounts").await;
+    let ana = super_admin(&pool, "Ana Pérez", "ana@demo.edu.ec").await;
+    run_sql(
+        &pool,
+        "INSERT INTO user_totp (user_id, secret_ciphertext, nonce, key_id, confirmed_at) \
+         VALUES ($1, '\\x01', '\\x000000000000000000000000', 1, now())",
+        ana,
+    )
+    .await;
+    super_admin(&pool, "Luis Vega", "luis@demo.edu.ec").await;
+    let carla = super_admin(&pool, "Carla Ruiz", "carla@demo.edu.ec").await;
+    run_sql(
+        &pool,
+        "UPDATE role_assignments SET role_id = (SELECT id FROM roles WHERE key = 'admin') \
+         WHERE user_id = $1",
+        carla,
+    )
+    .await;
+    run_sql(
+        &pool,
+        "UPDATE users SET mfa_required_since = now() - interval '8 days' WHERE id = $1",
+        carla,
+    )
+    .await;
+
+    let output = ateneo(Some(&path), &["status"]);
+
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = stdout(&output);
+    let expected = [
+        "Super administradores activos: 2",
+        "Ana Pérez (ana@demo.edu.ec): verificación en dos pasos activa",
+        "Luis Vega (luis@demo.edu.ec): en días de gracia, le quedan 7 días",
+        "Otras cuentas que deben activar la verificación en dos pasos:",
+        "Carla Ruiz (carla@demo.edu.ec): sin verificación en dos pasos y con los días de gracia vencidos",
+        "Verificación en dos pasos obligatoria: 1 de 3 cuentas la tienen, 1 en días de gracia y 1 con los días de gracia vencidos",
+        "Aviso: 1 cuenta pasó sus días de gracia sin activar la verificación en dos pasos: solo puede activarla o salir.",
+    ];
+    let positions: Vec<usize> = expected
+        .iter()
+        .map(|line| {
+            text.find(line)
+                .unwrap_or_else(|| panic!("falta «{line}»: {text}"))
+        })
+        .collect();
+    assert!(positions.is_sorted(), "{text}");
     fs::remove_file(&path).unwrap();
 }
 

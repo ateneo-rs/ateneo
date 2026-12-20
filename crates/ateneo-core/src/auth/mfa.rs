@@ -12,7 +12,7 @@ use super::permission::Permission;
 pub const GRACE_DAYS: u32 = 7;
 
 const DAY_SECONDS: u64 = 24 * 60 * 60;
-const GRACE_SECONDS: i64 = 7 * 24 * 60 * 60;
+const GRACE_SECONDS: u64 = 7 * DAY_SECONDS;
 
 const SENSITIVE_SQL: &str = "SELECT EXISTS (SELECT 1 FROM role_assignments ra \
      JOIN roles r ON r.id = ra.role_id \
@@ -47,12 +47,53 @@ const STATE_SQL: &str = "SELECT u.mfa_required_since, \
                     WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) \
      FROM users u WHERE u.id = $1";
 
+const REQUIRED_SQL: &str = "SELECT u.id, u.display_name, e.email, \
+            EXISTS (SELECT 1 FROM role_assignments ra JOIN roles r ON r.id = ra.role_id \
+                    WHERE ra.user_id = u.id AND r.key = $1), \
+            u.mfa_required_since, \
+            EXISTS (SELECT 1 FROM user_totp t \
+                    WHERE t.user_id = u.id AND t.confirmed_at IS NOT NULL) \
+     FROM users u \
+     LEFT JOIN user_emails e ON e.user_id = u.id AND e.is_primary \
+     WHERE u.status = 'active' \
+       AND EXISTS (SELECT 1 FROM role_assignments ra \
+         JOIN roles r ON r.id = ra.role_id \
+         LEFT JOIN role_permissions rp ON rp.role_id = r.id \
+         WHERE ra.user_id = u.id AND (r.key = $1 OR rp.permission = ANY($2))) \
+     ORDER BY lower(e.email), u.id";
+
+type RequiredRow = (
+    Uuid,
+    String,
+    Option<String>,
+    bool,
+    Option<OffsetDateTime>,
+    bool,
+);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
     NotRequired,
     Enabled,
     Grace { days_left: u32 },
     Overdue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequiredAccount {
+    pub user_id: Uuid,
+    pub display_name: String,
+    pub email: Option<String>,
+    pub super_admin: bool,
+    pub state: State,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Summary {
+    pub required: usize,
+    pub enabled: usize,
+    pub grace: usize,
+    pub overdue: usize,
 }
 
 pub fn requires(principal: &Principal) -> bool {
@@ -147,22 +188,63 @@ pub async fn state(
     let Some((since, enabled)) = row else {
         return Ok(State::Overdue);
     };
+    Ok(classify(since, enabled, now))
+}
+
+pub async fn required_accounts<'e>(
+    executor: impl PgExecutor<'e>,
+    now: OffsetDateTime,
+) -> sqlx::Result<Vec<RequiredAccount>> {
+    let rows: Vec<RequiredRow> = sqlx::query_as(REQUIRED_SQL)
+        .bind(SUPER_ADMIN_ROLE)
+        .bind(sensitive_names())
+        .fetch_all(executor)
+        .await?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(user_id, display_name, email, super_admin, since, enabled)| RequiredAccount {
+                user_id,
+                display_name,
+                email,
+                super_admin,
+                state: classify(since, enabled, now),
+            },
+        )
+        .collect())
+}
+
+pub fn summary(accounts: &[RequiredAccount]) -> Summary {
+    let count = |wanted: fn(&State) -> bool| {
+        accounts
+            .iter()
+            .filter(|account| wanted(&account.state))
+            .count()
+    };
+    Summary {
+        required: accounts.len(),
+        enabled: count(|state| matches!(state, State::Enabled)),
+        grace: count(|state| matches!(state, State::Grace { .. })),
+        overdue: count(|state| matches!(state, State::Overdue)),
+    }
+}
+
+fn classify(since: Option<OffsetDateTime>, enabled: bool, now: OffsetDateTime) -> State {
     if enabled {
-        return Ok(State::Enabled);
+        return State::Enabled;
     }
     let Some(since) = since else {
-        return Ok(State::Grace {
+        return State::Grace {
             days_left: GRACE_DAYS,
-        });
+        };
     };
-    let elapsed = (now - since).whole_seconds().max(0);
-    let remaining = GRACE_SECONDS.checked_sub(elapsed).ok_or(AuthError::Clock)?;
-    if remaining <= 0 {
-        return Ok(State::Overdue);
+    let elapsed = u64::try_from((now - since).whole_seconds()).unwrap_or(0);
+    match GRACE_SECONDS.checked_sub(elapsed) {
+        Some(remaining) if remaining > 0 => State::Grace {
+            days_left: u32::try_from(remaining.div_ceil(DAY_SECONDS)).unwrap_or(GRACE_DAYS),
+        },
+        _ => State::Overdue,
     }
-    let seconds = u64::try_from(remaining).map_err(|_| AuthError::Clock)?;
-    let days_left = u32::try_from(seconds.div_ceil(DAY_SECONDS)).map_err(|_| AuthError::Clock)?;
-    Ok(State::Grace { days_left })
 }
 
 fn sensitive_names() -> Vec<&'static str> {
