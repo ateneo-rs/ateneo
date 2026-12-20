@@ -402,7 +402,7 @@ Solo se permiten licencias compatibles con AGPL-3.0-or-later. Quedan fuera GPL-2
   - si su repositorio sigue activo;
   - si tiene avisos de RustSec;
   - si hay una alternativa mejor.
-- **El criterio** es la regla de dependencias de `CLAUDE.md`: con versiones en el último año, o estable, de un equipo reconocido, con repositorio activo y sin avisos abiertos. Las dependencias solo de pruebas pueden ser más flexibles.
+- **El criterio** es la regla de dependencias de `CONTRIBUTING.md`: con versiones en el último año, o estable, de un equipo reconocido, con repositorio activo y sin avisos abiertos. Las dependencias solo de pruebas pueden ser más flexibles.
 - **El resultado** se anota en la tabla con la fecha. Una dependencia que deja de cumplir se reemplaza, o se pasa a código propio, antes de publicar.
 
 | Fecha | Librería | Uso | Última versión | Repositorio | Avisos | Alternativa | Resultado |
@@ -434,7 +434,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
 ### Lo que ya existe
 
 - **Licencias, avisos de seguridad y crates retirados:** cargo-deny en el CI (ver "CI" y "`deny.toml`").
-- **Estado de cada dependencia:** "Revisión de dependencias", antes de cada versión, más la regla de dependencias de `CLAUDE.md`.
+- **Estado de cada dependencia:** "Revisión de dependencias", antes de cada versión, más la regla de dependencias de `CONTRIBUTING.md`.
 
 ### S1 · Reporte de vulnerabilidades
 
@@ -487,7 +487,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
   - todas las acciones van fijadas por SHA completo, con su versión en comentario, y `actions/checkout` no guarda el token (`persist-credentials: false`).
 - **Pasada semanal y repositorios sin actividad:** GitHub desactiva los workflows programados cuando el repositorio pasa 60 días sin actividad. Si eso pasa, la pasada del domingo se vuelve a activar desde la pestaña Actions.
 - **Nunca en el equipo de desarrollo:** nightly y cargo-fuzz solo se instalan en el CI, nunca en el equipo del responsable del proyecto. Los ejecutables de fuzzing se parecen a lo que buscan los antivirus, y las pasadas largas ocupan el equipo.
-- **Dependencias:** los objetivos viven en su propio crate `fuzz/`, fuera del workspace y del binario. libfuzzer-sys, que trae cargo-fuzz, se justifica con la regla de dependencias de `CLAUDE.md` en el paso S3 y se anota en "Revisión de dependencias".
+- **Dependencias:** los objetivos viven en su propio crate `fuzz/`, fuera del workspace y del binario. libfuzzer-sys, que trae cargo-fuzz, se justifica con la regla de dependencias de `CONTRIBUTING.md` en el paso S3 y se anota en "Revisión de dependencias".
 
 ### S4 · OWASP ZAP
 
@@ -512,7 +512,7 @@ Cómo se ven y se comportan `init`, `config` y los comandos que vengan después 
 
 "Versiones en 12 meses" cuenta las publicadas en crates.io desde el 29 de noviembre de 2025. "Tamaño" es la cantidad de crates que trae en total, para todas las plataformas y con sus funciones por defecto, y entre paréntesis cuántos no están todavía en nuestro `Cargo.lock`. Todas las licencias de las tablas son compatibles con AGPL-3.0-or-later y están en `deny.toml`.
 
-Criterio para elegir, el de la regla de dependencias de `CLAUDE.md`: mantenida (con versiones en el último año, o estable, de un equipo reconocido, con repositorio activo y sin avisos de seguridad) y de uso amplio. Las dependencias solo de pruebas pueden ser más flexibles. Una librería poco conocida que resuelva algo que las demás no se usa solo como referencia de cómo lo hace.
+Criterio para elegir, el de la regla de dependencias de `CONTRIBUTING.md`: mantenida (con versiones en el último año, o estable, de un equipo reconocido, con repositorio activo y sin avisos de seguridad) y de uso amplio. Las dependencias solo de pruebas pueden ser más flexibles. Una librería poco conocida que resuelva algo que las demás no se usa solo como referencia de cómo lo hace.
 
 #### Preguntas interactivas
 
@@ -644,7 +644,7 @@ El modo automático usa `ATENEO_SITE_LANGUAGE` y `ATENEO_TIMEZONE` (sus valores 
 Tomadas el 29 de noviembre de 2026.
 
 - **`ATENEO_SITE_LANGUAGE`:** si falta, español.
-- **`ATENEO_TIMEZONE`:** si falta, la zona del sistema si se detecta. Si no se detecta, UTC con un aviso en el registro, y `status` la muestra como pendiente. Para detectarla se usa iana-time-zone, que ya está en `Cargo.lock` como dependencia indirecta, se mantiene (versión de enero de 2026) y lee `/etc/localtime` en Linux, el sistema en macOS y la zona de Windows convertida a su nombre IANA. Al pasarla a dependencia directa se justifica según la regla de `CLAUDE.md`.
+- **`ATENEO_TIMEZONE`:** si falta, la zona del sistema si se detecta. Si no se detecta, UTC con un aviso en el registro, y `status` la muestra como pendiente. Para detectarla se usa iana-time-zone, que ya está en `Cargo.lock` como dependencia indirecta, se mantiene (versión de enero de 2026) y lee `/etc/localtime` en Linux, el sistema en macOS y la zona de Windows convertida a su nombre IANA. Al pasarla a dependencia directa se justifica según la regla de dependencias de `CONTRIBUTING.md`.
 - **Modo sencillo:** siempre preguntas por línea, no solo con TERM=dumb.
 - **ISE, WinRM y Git Bash con todas las variables:** `init` instala en modo automático en lugar de dar error. Quien pone todas las `ATENEO_*` quiere una instalación sin preguntas, y eso funciona sin terminal; el mensaje de cada caso solo hace falta cuando hay que preguntar algo.
 - **Ctrl+C en las preguntas de texto del modo sencillo:** cierra el proceso sin el mensaje "Cancelado. No se cambió nada." (en Unix por la señal SIGINT; en Windows la consola lo cierra con el código `0xC000013A`). La terminal queda bien y no se escribe nada. Ctrl+D en una línea vacía (en Windows, Ctrl+Z y Enter) sí muestra el mensaje y sale con 130. Se decidió así porque estas preguntas leen con `read_line`, que conserva la edición de la terminal (flechas, Inicio, Fin e historial). Leer tecla por tecla daría el mensaje, pero se perdería esa edición, y eso cuesta más que el mensaje. En la contraseña, que no se muestra ni se edita, Ctrl+C y Ctrl+D sí muestran el mensaje y salen con 130.
@@ -1246,7 +1246,7 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente. Desde el
 | 1 | `config` y `db` | Lectura de `ateneo.toml`, conexión y migraciones centrales |
 | 2 | Binario con `init`, `config`, `config set` y `status` | Instalación por consola y primer informe de salud |
 | A1 | `.gitattributes` | LF en todos los archivos de texto (hecho, ya estaba desde `935b32a`) |
-| A2 | Regla de dependencias en `CLAUDE.md` | Hecho |
+| A2 | Regla de dependencias en `CONTRIBUTING.md` | Hecho |
 | A3 | CI en Linux, Windows y macOS | Hecho: fmt, clippy, pruebas con PostgreSQL, cargo-deny, revisión de SPDX y DCO |
 | A4 | Mensajes de `init` para PostgreSQL | Hecho: explicación con PostgreSQL menor que 15 y con el error "peer"; `127.0.0.1` en lugar de `localhost` y aviso de conexión lenta en `status` |
 | A5 | Detección de terminal | Hecho: modos completo, sencillo, ASCII y automático; ISE, WinRM y Git Bash; pruebas de `init` con portable-pty y vt100 (ver "Consola en distintos entornos"). Quedan verificaciones pendientes, anotadas en "Pendiente de verificar" |

@@ -56,6 +56,19 @@ On Windows, run the scripts in `scripts/` from Git Bash, not from PowerShell: th
 
 CI also runs `cargo deny check` with the rules in `deny.toml`.
 
+## Dependencies
+
+Before adding a new dependency, explain why it is needed and check that it
+is maintained and that its license is compatible with AGPL-3.0-or-later
+(`cargo deny check` checks the license in CI). Maintained means: released in
+the last year, or stable and from a recognized team or organization, with an
+active repository and no open security advisories.
+
+Dev-only dependencies (`[dev-dependencies]`) can be more flexible, because
+they do not reach the binary. A little-known library that solves something
+can be used as a reference for how it works, but not as a dependency, unless
+the maintainer approves it.
+
 ## Security
 
 Never report security vulnerabilities in public issues.
