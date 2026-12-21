@@ -271,9 +271,13 @@ impl Session {
             .master
             .get_termios()
             .expect("no se pudo leer la configuración de la terminal")
-            .local_flags;
-        assert!(flags.contains(LocalFlags::ICANON), "{flags:?}");
-        flags.contains(LocalFlags::ECHO)
+            .local_flags
+            .bits();
+        assert!(
+            (flags & LocalFlags::ICANON.bits()) == LocalFlags::ICANON.bits(),
+            "{flags:#x}"
+        );
+        (flags & LocalFlags::ECHO.bits()) == LocalFlags::ECHO.bits()
     }
 
     #[cfg(windows)]
