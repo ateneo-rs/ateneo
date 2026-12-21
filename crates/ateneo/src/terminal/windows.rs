@@ -11,13 +11,13 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::ptr::{null, null_mut};
 use std::thread::{self, JoinHandle};
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{CloseHandle, FALSE, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Globalization::{GetACP, WideCharToMultiByte};
 use windows_sys::Win32::Graphics::Gdi::TMPF_TRUETYPE;
 use windows_sys::Win32::System::Console::{
     CONSOLE_FONT_INFOEX, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode,
     GetCurrentConsoleFontEx, GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_OUTPUT_HANDLE,
-    SetConsoleMode, SetStdHandle,
+    SetConsoleCtrlHandler, SetConsoleMode, SetStdHandle,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
@@ -58,6 +58,10 @@ pub fn restore(changed: &[(HANDLE, u32)]) {
             SetConsoleMode(*handle, *mode);
         }
     }
+}
+
+pub fn restore_ctrl_c() {
+    let _ = unsafe { SetConsoleCtrlHandler(None, FALSE) };
 }
 
 pub fn console_font_is_truetype() -> bool {

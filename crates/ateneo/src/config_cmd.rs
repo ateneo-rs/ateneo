@@ -129,6 +129,7 @@ pub async fn menu() -> Result<(), Exit> {
             t("config-no-terminal"),
         )));
     }
+    terminal::allow_ctrl_c();
     cliclack::intro(t("config-intro")).or_cancel()?;
     let context = match open().await {
         Ok(context) => context,
@@ -231,9 +232,12 @@ pub async fn set(name: &str, raw: &str, yes: bool) -> Result<(), Exit> {
         eprintln!("{}", tr("warning-line", &[("message", message)]));
         Ok(())
     })?;
-    if !yes && !prompt::yes_no(&t("config-confirm"), false)? {
-        eprintln!("{}", t("config-not-confirmed"));
-        return Err(Exit::Cancelled);
+    if !yes {
+        terminal::allow_ctrl_c();
+        if !prompt::yes_no(&t("config-confirm"), false)? {
+            eprintln!("{}", t("config-not-confirmed"));
+            return Err(Exit::Cancelled);
+        }
     }
 
     apply(&context, change).await?;

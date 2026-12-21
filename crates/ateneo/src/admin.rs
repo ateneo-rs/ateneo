@@ -60,6 +60,7 @@ pub async fn create() -> Result<(), Exit> {
     }
     let loaded = Config::load()?;
     let prepared = if is_interactive() {
+        terminal::allow_ctrl_c();
         None
     } else {
         Some(account_from_env(&loaded.domain).await?)
@@ -168,6 +169,7 @@ pub async fn reset(email: Option<&str>, yes: bool) -> Result<(), Exit> {
     let login_key = config::encryption_key(&path)?.map(|key| key.login_email_key());
     let email = chosen_email(email, env_var)?;
     let password = if is_interactive() {
+        terminal::allow_ctrl_c();
         None
     } else {
         Some(password_from_env(email.as_deref(), yes)?)

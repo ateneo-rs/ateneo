@@ -14,7 +14,7 @@ use crate::admin;
 use crate::exit::{Exit, Prompt};
 use crate::i18n::{t, tr};
 use crate::prompt;
-use crate::terminal::is_interactive;
+use crate::terminal::{self, is_interactive};
 use automatic::automatic;
 use database::check_database;
 use finish::{finish, summary};
@@ -51,6 +51,7 @@ pub async fn run() -> Result<(), Exit> {
     if !is_interactive() {
         return automatic(&path).await;
     }
+    terminal::allow_ctrl_c();
 
     cliclack::intro(t("init-intro")).or_cancel()?;
 

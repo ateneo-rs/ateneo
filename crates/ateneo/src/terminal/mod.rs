@@ -139,6 +139,11 @@ pub fn is_interactive() -> bool {
     !matches!(mode(), Mode::Automatic(_))
 }
 
+pub fn allow_ctrl_c() {
+    #[cfg(windows)]
+    windows::restore_ctrl_c();
+}
+
 pub fn reason_message(reason: Reason, command: &str) -> Option<String> {
     let id = match reason {
         Reason::Ise => "no-terminal-ise",
