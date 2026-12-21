@@ -38,3 +38,6 @@ path = "fuzz_targets/database_url.rs"
 test = false
 doc = false
 bench = false
+
+[profile.release]
+overflow-checks = true

@@ -45,6 +45,9 @@ zeroize = "1.9"
 [workspace.lints.rust]
 unsafe_code = "deny"
 
+[profile.release]
+overflow-checks = true
+
 [profile.dev.package.argon2]
 opt-level = 3
 
