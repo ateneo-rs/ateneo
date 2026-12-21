@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#![expect(
+    unsafe_code,
+    reason = "calls the Windows security APIs for the ACL of ateneo.toml"
+)]
+
 use std::fs::File;
 use std::io;
 use std::mem::{size_of, zeroed};

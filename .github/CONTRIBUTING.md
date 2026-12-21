@@ -56,6 +56,19 @@ On Windows, run the scripts in `scripts/` from Git Bash, not from PowerShell: th
 
 CI also runs `cargo deny check` with the rules in `deny.toml`.
 
+## Unsafe code
+
+`unsafe` is denied in the whole workspace (`unsafe_code = "deny"` in
+`Cargo.toml`). The only exceptions are the calls to the Windows API in
+`crates/ateneo/src/terminal/windows.rs`, `crates/ateneo-core/src/config/acl.rs`
+and the `sonda_modo_de_consola` probe in `crates/ateneo/tests/consola.rs`.
+Each one has `#[expect(unsafe_code, reason = "...")]`, so the build fails
+when an exception is no longer needed.
+
+Do not add new `unsafe` code. Prefer a safe, maintained library; if there is
+none, explain why in the pull request and add an `expect` with its `reason`
+only to that code.
+
 ## Dependencies
 
 Before adding a new dependency, explain why it is needed and check that it

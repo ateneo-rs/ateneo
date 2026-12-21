@@ -34,3 +34,6 @@ vt100.workspace = true
 
 [target.'cfg(unix)'.dev-dependencies]
 nix.workspace = true
+
+[lints]
+workspace = true

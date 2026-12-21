@@ -611,6 +611,7 @@ fn ctrl_c_on_a_plain_text_question_leaves_echo_on() {
 #[cfg(windows)]
 #[test]
 #[ignore = "sonda que usan las pruebas de Ctrl+C"]
+#[expect(unsafe_code, reason = "reads the console mode with GetConsoleMode")]
 fn sonda_modo_de_consola() {
     use windows_sys::Win32::System::Console::{GetConsoleMode, GetStdHandle, STD_INPUT_HANDLE};
 
