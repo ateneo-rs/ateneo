@@ -31,10 +31,7 @@ impl Token {
     }
 
     pub fn to_text(&self) -> String {
-        let mut buffer = [0u8; TOKEN_TEXT_LEN];
-        Base64UrlUnpadded::encode(&self.0, &mut buffer)
-            .expect("32 bytes always fit in 43 Base64 characters")
-            .to_owned()
+        Base64UrlUnpadded::encode_string(&self.0)
     }
 
     pub fn hash(&self) -> [u8; 32] {

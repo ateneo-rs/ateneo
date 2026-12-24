@@ -131,15 +131,19 @@ pub struct NewConfig {
 impl NewConfig {
     pub fn to_toml(&self) -> String {
         let mut doc = DocumentMut::new();
-        doc["domain"] = value(self.domain.as_str());
-        doc["port"] = value(i64::from(DEFAULT_PORT));
-        doc["data_dir"] = value(DEFAULT_DATA_DIR);
+        set(&mut doc, "domain", value(self.domain.as_str()));
+        set(&mut doc, "port", value(i64::from(DEFAULT_PORT)));
+        set(&mut doc, "data_dir", value(DEFAULT_DATA_DIR));
         let mut database = Table::new();
         if let Some(url) = &self.database_url {
-            database["url"] = value(url.as_str());
+            set(&mut database, "url", value(url.as_str()));
         }
-        database["max_connections"] = value(i64::from(DEFAULT_MAX_CONNECTIONS));
-        doc[DATABASE] = Item::Table(database);
+        set(
+            &mut database,
+            "max_connections",
+            value(i64::from(DEFAULT_MAX_CONNECTIONS)),
+        );
+        set(&mut doc, DATABASE, Item::Table(database));
         doc.to_string()
     }
 }
@@ -185,7 +189,7 @@ pub fn prepare_edit(path: &Path, text: &str, key: FileKey, raw: &str) -> Result<
                 table.remove(URL_FILE);
             }
         }
-        None => doc[key.field()] = Item::Value(item),
+        None => set(&mut doc, key.field(), Item::Value(item)),
     }
 
     let contents = doc.to_string();
@@ -217,9 +221,9 @@ pub fn ensure_encryption_key(path: &Path) -> Result<EncryptionKey, ConfigError> 
     let key =
         EncryptionKey::generate(FIRST_KEY_ID).map_err(|source| ConfigError::Random { source })?;
     let mut table = Table::new();
-    table[KEY_ID] = value(i64::from(key.id()));
-    table[KEY] = value(key.to_base64().as_str());
-    doc[ENCRYPTION] = Item::Table(table);
+    set(&mut table, KEY_ID, value(i64::from(key.id())));
+    set(&mut table, KEY, value(key.to_base64().as_str()));
+    set(&mut doc, ENCRYPTION, Item::Table(table));
     let contents = Zeroizing::new(doc.to_string());
     match text {
         Some(_) => replace(path, &contents)?,
@@ -269,6 +273,10 @@ fn parse_document(path: &Path, text: &str) -> Result<DocumentMut, ConfigError> {
         path: path.to_path_buf(),
         source: Box::new(source),
     })
+}
+
+fn set(table: &mut Table, key: &str, item: Item) {
+    *table.entry(key).or_insert(Item::None) = item;
 }
 
 fn current(doc: &DocumentMut, key: FileKey) -> Option<String> {

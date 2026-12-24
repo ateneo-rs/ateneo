@@ -140,8 +140,10 @@ impl Sid {
         if found == 0 {
             return None;
         }
-        let name = String::from_utf16_lossy(&name[..name_length as usize]);
-        let domain = String::from_utf16_lossy(&domain[..domain_length as usize]);
+        name.truncate(name_length as usize);
+        domain.truncate(domain_length as usize);
+        let name = String::from_utf16_lossy(&name);
+        let domain = String::from_utf16_lossy(&domain);
         Some(if domain.is_empty() {
             name
         } else {

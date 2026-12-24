@@ -69,6 +69,22 @@ Do not add new `unsafe` code. Prefer a safe, maintained library; if there is
 none, explain why in the pull request and add an `expect` with its `reason`
 only to that code.
 
+## Panics
+
+`unwrap()`, `expect()` and indexing or slicing with `[]` are denied outside
+tests (`unwrap_used`, `expect_used` and `indexing_slicing` in
+`[workspace.lints.clippy]`). Use `?`, `get` or an API that cannot fail.
+
+Tests may use them: `clippy.toml` allows them in `#[cfg(test)]` modules and
+`#[test]` functions, and each crate in `tests/` starts with
+`#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]`
+for its helper functions. Add that line to every new crate in `tests/`.
+
+The only exception in `src` is the `expect` in `hmac_sha256`
+(`crates/ateneo-core/src/auth/keys.rs`), which has
+`#[expect(clippy::expect_used, reason = "...")]`. Add a new exception only
+for a call that cannot fail, in the same way.
+
 ## Dependencies
 
 Before adding a new dependency, explain why it is needed and check that it

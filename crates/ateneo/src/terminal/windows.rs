@@ -114,7 +114,10 @@ fn relay(id: STD_HANDLE, code_page: u32) -> Option<RelayedStream> {
             match reader.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
                 Ok(read) => {
-                    let _ = output.write_all(&converter.convert(&buffer[..read]));
+                    let Some(chunk) = buffer.get(..read) else {
+                        break;
+                    };
+                    let _ = output.write_all(&converter.convert(chunk));
                 }
             }
         }
@@ -242,17 +245,14 @@ fn processes() -> HashMap<u32, (u32, String)> {
         entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
         let mut found = Process32FirstW(snapshot, &mut entry) != 0;
         while found {
-            let end = entry
+            let name = entry
                 .szExeFile
-                .iter()
-                .position(|unit| *unit == 0)
-                .unwrap_or(entry.szExeFile.len());
+                .split(|unit| *unit == 0)
+                .next()
+                .unwrap_or_default();
             processes.insert(
                 entry.th32ProcessID,
-                (
-                    entry.th32ParentProcessID,
-                    String::from_utf16_lossy(&entry.szExeFile[..end]),
-                ),
+                (entry.th32ParentProcessID, String::from_utf16_lossy(name)),
             );
             found = Process32NextW(snapshot, &mut entry) != 0;
         }

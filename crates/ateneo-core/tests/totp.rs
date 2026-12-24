@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
+
 use ateneo_core::auth::challenge::ChallengeToken;
 use ateneo_core::auth::recovery::RecoveryCode;
 use ateneo_core::auth::totp::{
