@@ -85,6 +85,18 @@ The only exception in `src` is the `expect` in `hmac_sha256`
 `#[expect(clippy::expect_used, reason = "...")]`. Add a new exception only
 for a call that cannot fail, in the same way.
 
+## Number conversions
+
+Numeric `as` casts are denied, also in tests, when they can lose data or
+when `From` works (`cast_possible_truncation`, `cast_possible_wrap`,
+`cast_sign_loss`, `cast_precision_loss` and `cast_lossless` in
+`[workspace.lints.clippy]`). Use `From` when the value always fits and
+`TryFrom` when it may not. When only the bits matter, as in Windows error
+codes, use `cast_signed` or `cast_unsigned`.
+
+There are no exceptions today. If one is needed, add
+`#[expect(clippy::..., reason = "...")]` only to that code.
+
 ## Dependencies
 
 Before adding a new dependency, explain why it is needed and check that it

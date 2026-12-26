@@ -124,8 +124,8 @@ impl Sid {
             return None;
         }
         let mut name = vec![0u16; name_length as usize];
-        let mut domain = vec![0u16; domain_length.max(1) as usize];
-        let mut domain_length = domain.len() as u32;
+        domain_length = domain_length.max(1);
+        let mut domain = vec![0u16; domain_length as usize];
         let found = unsafe {
             LookupAccountSidW(
                 null(),
@@ -198,7 +198,9 @@ pub fn protect(file: &File) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     if flags & FILE_PERSISTENT_ACLS == 0 {
-        return Err(io::Error::from_raw_os_error(ERROR_NOT_SUPPORTED as i32));
+        return Err(io::Error::from_raw_os_error(
+            ERROR_NOT_SUPPORTED.cast_signed(),
+        ));
     }
 
     let sids = trusted()?;
@@ -227,7 +229,7 @@ pub fn protect(file: &File) -> io::Result<()> {
         )
     };
     if result != 0 {
-        return Err(io::Error::from_raw_os_error(result as i32));
+        return Err(io::Error::from_raw_os_error(result.cast_signed()));
     }
     Ok(())
 }
@@ -300,7 +302,7 @@ fn entries(path: &Path) -> io::Result<Option<Vec<Entry>>> {
         )
     };
     if result != 0 {
-        return Err(io::Error::from_raw_os_error(result as i32));
+        return Err(io::Error::from_raw_os_error(result.cast_signed()));
     }
     let entries = if dacl.is_null() {
         Ok(None)
@@ -313,15 +315,8 @@ fn entries(path: &Path) -> io::Result<Option<Vec<Entry>>> {
 
 fn read_entries(dacl: *const ACL) -> io::Result<Vec<Entry>> {
     let mut info: ACL_SIZE_INFORMATION = unsafe { zeroed() };
-    if unsafe {
-        GetAclInformation(
-            dacl,
-            (&raw mut info).cast(),
-            size_of::<ACL_SIZE_INFORMATION>() as u32,
-            AclSizeInformation,
-        )
-    } == 0
-    {
+    let size = u32::try_from(size_of::<ACL_SIZE_INFORMATION>()).map_err(io::Error::other)?;
+    if unsafe { GetAclInformation(dacl, (&raw mut info).cast(), size, AclSizeInformation) } == 0 {
         return Err(io::Error::last_os_error());
     }
     let mut entries = Vec::new();

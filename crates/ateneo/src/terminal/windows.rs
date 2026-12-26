@@ -65,10 +65,13 @@ pub fn restore_ctrl_c() {
 }
 
 pub fn console_font_is_truetype() -> bool {
+    let Ok(size) = u32::try_from(size_of::<CONSOLE_FONT_INFOEX>()) else {
+        return true;
+    };
     unsafe {
         let handle = GetStdHandle(STD_ERROR_HANDLE);
         let mut info: CONSOLE_FONT_INFOEX = zeroed();
-        info.cbSize = size_of::<CONSOLE_FONT_INFOEX>() as u32;
+        info.cbSize = size;
         if GetCurrentConsoleFontEx(handle, 0, &mut info) == 0 {
             return true;
         }
@@ -236,13 +239,16 @@ pub fn ancestors(levels: usize) -> Vec<String> {
 
 fn processes() -> HashMap<u32, (u32, String)> {
     let mut processes = HashMap::new();
+    let Ok(size) = u32::try_from(size_of::<PROCESSENTRY32W>()) else {
+        return processes;
+    };
     unsafe {
         let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if snapshot == INVALID_HANDLE_VALUE {
             return processes;
         }
         let mut entry: PROCESSENTRY32W = zeroed();
-        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        entry.dwSize = size;
         let mut found = Process32FirstW(snapshot, &mut entry) != 0;
         while found {
             let name = entry
