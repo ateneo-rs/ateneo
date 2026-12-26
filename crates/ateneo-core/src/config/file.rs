@@ -325,6 +325,10 @@ fn access(path: &Path) -> io::Result<FileAccess> {
 }
 
 #[cfg(unix)]
+#[expect(
+    clippy::verbose_bit_mask,
+    reason = "0o077 reads as the permissions of group and others"
+)]
 fn access(path: &Path) -> io::Result<FileAccess> {
     use std::os::unix::fs::PermissionsExt;
     let mode = fs::metadata(path)?.permissions().mode() & 0o777;
