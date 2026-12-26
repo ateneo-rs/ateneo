@@ -3,7 +3,7 @@
 
 use std::net::IpAddr;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use sqlx::PgExecutor;
 use sqlx::types::Uuid;
 
@@ -69,7 +69,7 @@ impl<'a> Entry<'a> {
             action,
             target_type: None,
             target_id: None,
-            details: Value::Object(Default::default()),
+            details: Value::Object(Map::new()),
             ip: None,
         }
     }
@@ -78,17 +78,20 @@ impl<'a> Entry<'a> {
         Self::new(Actor::Console, action)
     }
 
+    #[must_use]
     pub fn target(mut self, kind: &'a str, id: &'a str) -> Self {
         self.target_type = Some(kind);
         self.target_id = Some(id);
         self
     }
 
+    #[must_use]
     pub fn details(mut self, details: Value) -> Self {
         self.details = details;
         self
     }
 
+    #[must_use]
     pub fn ip(mut self, ip: Option<IpAddr>) -> Self {
         self.ip = ip;
         self

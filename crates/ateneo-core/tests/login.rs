@@ -41,10 +41,18 @@ fn key() -> LoginEmailKey {
     EncryptionKey::new(1, [7u8; 32]).login_email_key()
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the functions under test take an optional address"
+)]
 fn v4(n: u32) -> Option<IpAddr> {
     Some(IpAddr::V4(Ipv4Addr::from(0x0A00_0000 + n)))
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the functions under test take an optional address"
+)]
 fn v6(text: &str) -> Option<IpAddr> {
     Some(IpAddr::V6(text.parse::<Ipv6Addr>().unwrap()))
 }

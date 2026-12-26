@@ -49,11 +49,11 @@ pub struct Sid(Vec<u32>);
 impl Sid {
     fn current_user() -> io::Result<Self> {
         let mut token: HANDLE = null_mut();
-        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) } == 0 {
             return Err(io::Error::last_os_error());
         }
         let mut length = 0;
-        unsafe { GetTokenInformation(token, TokenUser, null_mut(), 0, &mut length) };
+        unsafe { GetTokenInformation(token, TokenUser, null_mut(), 0, &raw mut length) };
         let mut buffer = vec![0u64; (length as usize).div_ceil(size_of::<u64>())];
         let read = unsafe {
             GetTokenInformation(
@@ -61,7 +61,7 @@ impl Sid {
                 TokenUser,
                 buffer.as_mut_ptr().cast(),
                 length,
-                &mut length,
+                &raw mut length,
             )
         };
         let error = io::Error::last_os_error();
@@ -76,7 +76,7 @@ impl Sid {
     fn well_known(kind: WELL_KNOWN_SID_TYPE) -> io::Result<Self> {
         let mut size = SECURITY_MAX_SID_SIZE;
         let mut words = vec![0u32; (size as usize).div_ceil(size_of::<u32>())];
-        if unsafe { CreateWellKnownSid(kind, null_mut(), words.as_mut_ptr().cast(), &mut size) }
+        if unsafe { CreateWellKnownSid(kind, null_mut(), words.as_mut_ptr().cast(), &raw mut size) }
             == 0
         {
             return Err(io::Error::last_os_error());
@@ -114,10 +114,10 @@ impl Sid {
                 null(),
                 self.as_psid(),
                 null_mut(),
-                &mut name_length,
+                &raw mut name_length,
                 null_mut(),
-                &mut domain_length,
-                &mut kind,
+                &raw mut domain_length,
+                &raw mut kind,
             )
         };
         if name_length == 0 {
@@ -131,10 +131,10 @@ impl Sid {
                 null(),
                 self.as_psid(),
                 name.as_mut_ptr(),
-                &mut name_length,
+                &raw mut name_length,
                 domain.as_mut_ptr(),
-                &mut domain_length,
-                &mut kind,
+                &raw mut domain_length,
+                &raw mut kind,
             )
         };
         if found == 0 {
@@ -153,9 +153,13 @@ impl Sid {
 
     fn text(&self) -> Option<String> {
         let mut text: PWSTR = null_mut();
-        if unsafe { ConvertSidToStringSidW(self.as_psid(), &mut text) } == 0 {
+        if unsafe { ConvertSidToStringSidW(self.as_psid(), &raw mut text) } == 0 {
             return None;
         }
+        #[expect(
+            clippy::maybe_infinite_iter,
+            reason = "Windows ends the text with a zero"
+        )]
         let length = (0..)
             .take_while(|&index| unsafe { *text.add(index) } != 0)
             .count();
@@ -189,7 +193,7 @@ pub fn protect(file: &File) -> io::Result<()> {
             0,
             null_mut(),
             null_mut(),
-            &mut flags,
+            &raw mut flags,
             null_mut(),
             0,
         )
@@ -296,9 +300,9 @@ fn entries(path: &Path) -> io::Result<Option<Vec<Entry>>> {
             DACL_SECURITY_INFORMATION,
             null_mut(),
             null_mut(),
-            &mut dacl,
+            &raw mut dacl,
             null_mut(),
-            &mut descriptor,
+            &raw mut descriptor,
         )
     };
     if result != 0 {
@@ -322,7 +326,7 @@ fn read_entries(dacl: *const ACL) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for index in 0..info.AceCount {
         let mut ace = null_mut();
-        if unsafe { GetAce(dacl, index, &mut ace) } == 0 {
+        if unsafe { GetAce(dacl, index, &raw mut ace) } == 0 {
             return Err(io::Error::last_os_error());
         }
         let header = unsafe { &*ace.cast::<ACE_HEADER>() };

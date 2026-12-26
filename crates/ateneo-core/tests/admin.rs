@@ -500,7 +500,7 @@ async fn the_grace_starts_again_after_a_reset(pool: PgPool) {
     installed(&pool).await;
     let (user_id, _) = created(create(&pool, EMAIL).await);
     let account = found(&pool, EMAIL).await;
-    let later = now() + Duration::from_secs(30 * 24 * 60 * 60);
+    let later = now() + Duration::from_hours(30 * 24);
     let mut conn = pool.acquire().await.unwrap();
     let principal = authz::grants(&mut conn, user_id).await.unwrap();
     assert_eq!(

@@ -149,9 +149,7 @@ pub fn path() -> PathBuf {
 }
 
 pub fn path_with(env: impl Fn(&str) -> Option<String>) -> PathBuf {
-    env_value(env, ENV_CONFIG)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_PATH))
+    env_value(env, ENV_CONFIG).map_or_else(|| PathBuf::from(DEFAULT_PATH), PathBuf::from)
 }
 
 impl Config {

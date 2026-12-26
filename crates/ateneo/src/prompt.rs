@@ -205,7 +205,7 @@ fn password_by_keys(prompt: &str) -> Result<String, Exit> {
     term.write_str(&format!("{prompt}: ")).or_cancel()?;
     let mut value = String::new();
     loop {
-        match apply_key(&mut value, term.read_key_raw().or_cancel()?) {
+        match apply_key(&mut value, &term.read_key_raw().or_cancel()?) {
             Step::Typing => {}
             Step::Done(password) => {
                 term.write_line("").or_cancel()?;
@@ -223,7 +223,7 @@ enum Step {
     Cancelled,
 }
 
-fn apply_key(value: &mut String, key: Key) -> Step {
+fn apply_key(value: &mut String, key: &Key) -> Step {
     match key {
         Key::CtrlC | Key::Char('\u{3}' | '\u{4}') => {
             value.clear();
@@ -233,7 +233,7 @@ fn apply_key(value: &mut String, key: Key) -> Step {
         Key::Backspace | Key::Char('\u{8}' | '\u{7f}') => {
             value.pop();
         }
-        Key::Char(c) if !c.is_control() => value.push(c),
+        Key::Char(c) if !c.is_control() => value.push(*c),
         _ => {}
     }
     Step::Typing
@@ -358,19 +358,19 @@ mod tests {
     fn password_keys_handle_backspace_enter_and_pasted_text() {
         let mut value = String::new();
         for key in "clave".chars().map(Key::Char) {
-            assert_eq!(apply_key(&mut value, key), Step::Typing);
+            assert_eq!(apply_key(&mut value, &key), Step::Typing);
         }
-        assert_eq!(apply_key(&mut value, Key::Backspace), Step::Typing);
-        assert_eq!(apply_key(&mut value, Key::Char('\u{7f}')), Step::Typing);
-        assert_eq!(apply_key(&mut value, Key::Char('\u{8}')), Step::Typing);
+        assert_eq!(apply_key(&mut value, &Key::Backspace), Step::Typing);
+        assert_eq!(apply_key(&mut value, &Key::Char('\u{7f}')), Step::Typing);
+        assert_eq!(apply_key(&mut value, &Key::Char('\u{8}')), Step::Typing);
         for key in "ñé 9".chars().map(Key::Char) {
-            apply_key(&mut value, key);
+            apply_key(&mut value, &key);
         }
-        assert_eq!(apply_key(&mut value, Key::Escape), Step::Typing);
-        assert_eq!(apply_key(&mut value, Key::ArrowLeft), Step::Typing);
-        assert_eq!(apply_key(&mut value, Key::Char('\t')), Step::Typing);
+        assert_eq!(apply_key(&mut value, &Key::Escape), Step::Typing);
+        assert_eq!(apply_key(&mut value, &Key::ArrowLeft), Step::Typing);
+        assert_eq!(apply_key(&mut value, &Key::Char('\t')), Step::Typing);
         assert_eq!(
-            apply_key(&mut value, Key::Enter),
+            apply_key(&mut value, &Key::Enter),
             Step::Done("clñé 9".to_string())
         );
         assert!(value.is_empty());
@@ -379,9 +379,9 @@ mod tests {
     #[test]
     fn backspace_on_an_empty_password_does_nothing() {
         let mut value = String::new();
-        assert_eq!(apply_key(&mut value, Key::Backspace), Step::Typing);
+        assert_eq!(apply_key(&mut value, &Key::Backspace), Step::Typing);
         assert_eq!(
-            apply_key(&mut value, Key::Char('\r')),
+            apply_key(&mut value, &Key::Char('\r')),
             Step::Done(String::new())
         );
     }
@@ -391,10 +391,10 @@ mod tests {
         for key in [Key::CtrlC, Key::Char('\u{3}')] {
             let mut value = String::new();
             for typed in "secreta".chars().map(Key::Char) {
-                apply_key(&mut value, typed);
+                apply_key(&mut value, &typed);
             }
 
-            assert_eq!(apply_key(&mut value, key), Step::Cancelled);
+            assert_eq!(apply_key(&mut value, &key), Step::Cancelled);
             assert!(value.is_empty());
         }
     }
@@ -403,13 +403,13 @@ mod tests {
     fn ctrl_d_cancels_the_password_like_ctrl_c() {
         let mut value = String::new();
         for typed in "secreta".chars().map(Key::Char) {
-            apply_key(&mut value, typed);
+            apply_key(&mut value, &typed);
         }
 
-        assert_eq!(apply_key(&mut value, Key::Char('\u{4}')), Step::Cancelled);
+        assert_eq!(apply_key(&mut value, &Key::Char('\u{4}')), Step::Cancelled);
         assert!(value.is_empty());
         assert_eq!(
-            apply_key(&mut String::new(), Key::Char('\u{4}')),
+            apply_key(&mut String::new(), &Key::Char('\u{4}')),
             Step::Cancelled
         );
     }

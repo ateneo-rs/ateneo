@@ -8,13 +8,13 @@ use sqlx::PgConnection;
 use sqlx::types::time::OffsetDateTime;
 
 pub const FREE_FAILURES: usize = 4;
-pub const STREAK_RESET: Duration = Duration::from_secs(24 * 60 * 60);
-pub const MAX_WAIT: Duration = Duration::from_secs(15 * 60);
+pub const STREAK_RESET: Duration = Duration::from_hours(24);
+pub const MAX_WAIT: Duration = Duration::from_mins(15);
 pub const ACCOUNT_LIMIT: i64 = 20;
-pub const ACCOUNT_WINDOW: Duration = Duration::from_secs(60 * 60);
+pub const ACCOUNT_WINDOW: Duration = Duration::from_hours(1);
 pub const IP_LIMIT: i64 = 30;
-pub const IP_WINDOW: Duration = Duration::from_secs(15 * 60);
-pub const KNOWN_PLACE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+pub const IP_WINDOW: Duration = Duration::from_mins(15);
+pub const KNOWN_PLACE: Duration = Duration::from_hours(30 * 24);
 const STREAK_ROWS: i64 = 9;
 
 const STREAK_SQL: &str = "SELECT occurred_at FROM login_attempts \

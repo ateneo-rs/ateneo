@@ -72,7 +72,7 @@ pub fn set_verbose(verbose: bool) {
     VERBOSE.store(verbose, Ordering::Relaxed);
 }
 
-fn with_detail(message: String, detail: impl ToString) -> String {
+fn with_detail(message: String, detail: &impl ToString) -> String {
     if VERBOSE.load(Ordering::Relaxed) {
         format!(
             "{message}\n{}",
@@ -140,9 +140,7 @@ pub fn config_error(err: &ConfigError) -> String {
                 ("detail", source.to_string()),
             ],
         ),
-        ConfigError::UnknownKey { key } => {
-            tr("config-error-unknown-key", &[("key", key.to_string())])
-        }
+        ConfigError::UnknownKey { key } => tr("config-error-unknown-key", &[("key", key.clone())]),
         ConfigError::Random { source } => {
             tr("config-error-random", &[("detail", source.to_string())])
         }
@@ -152,13 +150,11 @@ pub fn config_error(err: &ConfigError) -> String {
 pub fn invalid_reason(reason: &InvalidReason) -> String {
     match reason {
         InvalidReason::Empty => t("reason-empty"),
-        InvalidReason::HasProtocol(value) => tr("reason-protocol", &[("value", value.to_string())]),
+        InvalidReason::HasProtocol(value) => tr("reason-protocol", &[("value", value.clone())]),
         InvalidReason::HasSlashOrSpace(value) => {
-            tr("reason-slash-space", &[("value", value.to_string())])
+            tr("reason-slash-space", &[("value", value.clone())])
         }
-        InvalidReason::NotANumber(value) => {
-            tr("reason-not-a-number", &[("value", value.to_string())])
-        }
+        InvalidReason::NotANumber(value) => tr("reason-not-a-number", &[("value", value.clone())]),
         InvalidReason::PortOutOfRange => t("reason-port-range"),
         InvalidReason::NoConnections => t("reason-no-connections"),
         InvalidReason::NotPostgres => t("reason-not-postgres"),
@@ -167,7 +163,7 @@ pub fn invalid_reason(reason: &InvalidReason) -> String {
         InvalidReason::UnknownLanguage(value) => tr(
             "reason-unknown-language",
             &[
-                ("value", value.to_string()),
+                ("value", value.clone()),
                 (
                     "options",
                     crate::init::language_list(settings::SITE_LANGUAGES),
@@ -187,7 +183,7 @@ pub fn db_error(err: &DbError) -> String {
         DbError::ConnectTimeout => err.to_string(),
         DbError::Migrate(source) => source.to_string(),
     };
-    with_detail(message, detail)
+    with_detail(message, &detail)
 }
 
 pub fn connect_problem(problem: ConnectProblem) -> String {

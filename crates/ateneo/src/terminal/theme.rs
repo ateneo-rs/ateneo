@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2023 Alexander Fadeev
 // SPDX-License-Identifier: AGPL-3.0-or-later AND MIT
 
+use std::fmt::Write as _;
+
 use cliclack::{StringCursor, Theme, ThemeState, termwrap};
 use console::{Style, measure_text_width, style};
 
@@ -204,18 +206,16 @@ impl Theme for AteneoTheme {
     }
 
     fn format_header(&self, state: &ThemeState, prompt: &str) -> String {
-        prompt
-            .lines()
-            .enumerate()
-            .map(|(index, line)| {
-                let symbol = if index == 0 {
-                    self.state_symbol(state)
-                } else {
-                    self.bar(state)
-                };
-                format!("{symbol}  {line}\n")
-            })
-            .collect()
+        let mut header = String::new();
+        for (index, line) in prompt.lines().enumerate() {
+            let symbol = if index == 0 {
+                self.state_symbol(state)
+            } else {
+                self.bar(state)
+            };
+            let _ = writeln!(header, "{symbol}  {line}");
+        }
+        header
     }
 
     fn format_footer_with_message(&self, state: &ThemeState, message: &str) -> String {
@@ -415,8 +415,7 @@ impl Theme for AteneoTheme {
         };
         let last_header = prompt_lines
             .last()
-            .map(|line| format!("  {line} "))
-            .unwrap_or_default();
+            .map_or_else(String::new, |line| format!("  {line} "));
         let width = message
             .split('\n')
             .map(|line| measure_text_width(line) + 2)
@@ -441,27 +440,27 @@ impl Theme for AteneoTheme {
         } else {
             symbol
         };
-        header.push_str(&format!(
-            "{left}{last_header}{line}{corner}\n",
+        let _ = writeln!(
+            header,
+            "{left}{last_header}{line}{corner}",
             line = color.apply_to(
                 symbols
                     .bar_h
                     .repeat(2 + width - measure_text_width(&last_header))
             ),
             corner = color.apply_to(symbols.corner_top_right),
-        ));
+        );
 
-        let body: String = message
-            .lines()
-            .map(|line| {
-                format!(
-                    "{bar}  {line}{spaces}{bar}\n",
-                    bar = color.apply_to(symbols.bar),
-                    line = text_style.apply_to(line),
-                    spaces = " ".repeat(width - measure_text_width(line))
-                )
-            })
-            .collect();
+        let mut body = String::new();
+        for line in message.lines() {
+            let _ = writeln!(
+                body,
+                "{bar}  {line}{spaces}{bar}",
+                bar = color.apply_to(symbols.bar),
+                line = text_style.apply_to(line),
+                spaces = " ".repeat(width - measure_text_width(line))
+            );
+        }
 
         let line = symbols.bar_h.repeat(width + 2);
         let footer = if is_outro {

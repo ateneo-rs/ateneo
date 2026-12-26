@@ -15,7 +15,7 @@ use zeroize::Zeroizing;
 use super::AuthError;
 use super::keys::REDACTED;
 
-pub const LIFETIME: Duration = Duration::from_secs(5 * 60);
+pub const LIFETIME: Duration = Duration::from_mins(5);
 pub const MAX_FAILURES: i16 = 5;
 const TOKEN_BYTES: usize = 32;
 const TOKEN_TEXT_LEN: usize = 43;

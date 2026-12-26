@@ -323,6 +323,10 @@ pub async fn reauthenticate(
         return Ok(ReauthOutcome::InvalidSession);
     };
 
+    #[expect(
+        clippy::match_same_arms,
+        reason = "the last arm must stay after the one that compares the account"
+    )]
     let (attempt_id, rehashed) =
         match check_password(pool, key, &email, password, client.ip, now).await? {
             Checked::Throttled(retry_after) => return Ok(ReauthOutcome::Throttled { retry_after }),
@@ -399,12 +403,11 @@ pub(crate) async fn check_code(
         Some(code) => verify_recovery_code(pool, user_id, code).await?,
         None => verify_totp(pool, key, user_id, code, now).await?,
     };
-    match used {
-        Some(used) => Ok(CodeCheck::Accepted { attempt_id, used }),
-        None => {
-            reject_code(pool, attempt_id, user_id, email_hash, ip, now).await?;
-            Ok(CodeCheck::Rejected)
-        }
+    if let Some(used) = used {
+        Ok(CodeCheck::Accepted { attempt_id, used })
+    } else {
+        reject_code(pool, attempt_id, user_id, email_hash, ip, now).await?;
+        Ok(CodeCheck::Rejected)
     }
 }
 

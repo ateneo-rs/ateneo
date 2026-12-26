@@ -124,6 +124,7 @@ pub fn command() -> Command {
         )
 }
 
+#[derive(Clone, Copy)]
 enum Sections {
     Options,
     Commands,

@@ -163,7 +163,7 @@ mod tests {
         assert!(message.contains("public.tabla1"));
         assert!(message.contains("public.tabla5"));
         assert!(!message.contains("public.tabla6"));
-        assert!(message.contains("3"));
+        assert!(message.contains('3'));
     }
 
     #[test]

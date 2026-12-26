@@ -16,12 +16,12 @@ use super::mfa;
 use super::token::Token;
 use crate::audit::{self, Actor, Entry};
 
-pub const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-pub const SENSITIVE_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
-pub const MAX_AGE: Duration = Duration::from_secs(12 * 60 * 60);
+pub const IDLE_TIMEOUT: Duration = Duration::from_mins(30);
+pub const SENSITIVE_IDLE_TIMEOUT: Duration = Duration::from_mins(15);
+pub const MAX_AGE: Duration = Duration::from_hours(12);
 pub const TOUCH_INTERVAL: Duration = Duration::from_secs(60);
-pub const REAUTH_WINDOW: Duration = Duration::from_secs(5 * 60);
-pub const RETENTION: Duration = Duration::from_secs(90 * 24 * 60 * 60);
+pub const REAUTH_WINDOW: Duration = Duration::from_mins(5);
+pub const RETENTION: Duration = Duration::from_hours(90 * 24);
 pub const MAX_PER_ACCOUNT: usize = 5;
 pub const USER_AGENT_MAX_CHARS: usize = 256;
 

@@ -31,6 +31,10 @@ fn at(seconds: u64) -> OffsetDateTime {
     OffsetDateTime::from_unix_timestamp(1_893_456_000).unwrap() + Duration::from_secs(seconds)
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the functions under test take an optional address"
+)]
 fn ip(n: u8) -> Option<IpAddr> {
     Some(IpAddr::V4(Ipv4Addr::new(10, 0, 0, n)))
 }
@@ -364,7 +368,7 @@ async fn ten_parallel_wrong_codes_cannot_pass_and_end_the_challenge(pool: PgPool
         match outcome.unwrap() {
             SecondStepOutcome::Failure => failures += 1,
             SecondStepOutcome::Throttled { .. } => waits += 1,
-            other => panic!("{other:?}"),
+            other @ SecondStepOutcome::Success(_) => panic!("{other:?}"),
         }
     }
     assert_eq!(failures + waits, 10);

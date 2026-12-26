@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use std::fmt::Write as _;
+
 use super::{ConfigError, InvalidReason};
 
 pub const DEFAULT_DATABASE_PORT: u16 = 5432;
@@ -81,7 +83,7 @@ fn encode(value: &str) -> String {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
             out.push(char::from(byte));
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         }
     }
     out

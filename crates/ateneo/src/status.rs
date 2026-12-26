@@ -150,7 +150,10 @@ pub async fn run() -> Result<(), Exit> {
     println!();
     println!(
         "{}",
-        tr("status-site-state", &[("value", site_state(state))])
+        tr(
+            "status-site-state",
+            &[("value", site_state(state.as_deref()))]
+        )
     );
     let timezone = settings::get_text(&pool, settings::SITE_TIMEZONE)
         .await?
@@ -309,7 +312,7 @@ fn slow_localhost_warning(elapsed: Duration) -> String {
 
 fn access_warning(path: &Path) -> Option<String> {
     let message = match config::file_access(path) {
-        Ok(Some(access)) => open_message(path, access)?,
+        Ok(Some(access)) => open_message(path, &access)?,
         Ok(None) => return None,
         Err(err) => tr(
             "status-config-access-unknown",
@@ -322,7 +325,7 @@ fn access_warning(path: &Path) -> Option<String> {
     Some(tr("warning-line", &[("message", message)]))
 }
 
-fn open_message(path: &Path, access: FileAccess) -> Option<String> {
+fn open_message(path: &Path, access: &FileAccess) -> Option<String> {
     let path = path.display().to_string();
     match access {
         FileAccess::Private => None,
@@ -337,7 +340,7 @@ fn open_message(path: &Path, access: FileAccess) -> Option<String> {
                     .collect::<Vec<_>>()
                     .join(", ")
             };
-            let command = icacls_command(&path, &readers, &user);
+            let command = icacls_command(&path, readers, user);
             Some(tr(
                 "status-config-open-windows",
                 &[("path", path), ("readers", names), ("command", command)],
@@ -360,6 +363,8 @@ fn open_message(path: &Path, access: FileAccess) -> Option<String> {
 
 #[cfg(windows)]
 fn icacls_command(path: &str, readers: &[config::Reader], user: &str) -> String {
+    use std::fmt::Write as _;
+
     let mut command = format!("icacls \"{path}\" /inheritance:r");
     let removed: Vec<String> = readers
         .iter()
@@ -370,14 +375,15 @@ fn icacls_command(path: &str, readers: &[config::Reader], user: &str) -> String 
         command.push_str(" /remove:g ");
         command.push_str(&removed.join(" "));
     }
-    command.push_str(&format!(
+    let _ = write!(
+        command,
         " /grant:r \"{user}:F\" \"*{SYSTEM_SID}:F\" \"*{ADMINISTRATORS_SID}:F\""
-    ));
+    );
     command
 }
 
-fn site_state(state: Option<String>) -> String {
-    match state.as_deref() {
+fn site_state(state: Option<&str>) -> String {
+    match state {
         Some("install_incomplete") => t("site-state-install-incomplete"),
         Some("fresh") => t("site-state-fresh"),
         Some("published") => t("site-state-published"),
@@ -484,7 +490,7 @@ mod tests {
     #[test]
     fn a_private_file_has_no_message() {
         assert_eq!(
-            open_message(Path::new("ateneo.toml"), FileAccess::Private),
+            open_message(Path::new("ateneo.toml"), &FileAccess::Private),
             None
         );
     }
@@ -494,7 +500,7 @@ mod tests {
     fn the_windows_message_names_the_readers_and_quotes_the_real_user() {
         let message = open_message(
             Path::new(r"C:\Ateneo\ateneo.toml"),
-            FileAccess::Open {
+            &FileAccess::Open {
                 readers: vec![
                     config::Reader {
                         name: r"BUILTIN\Usuarios".to_string(),
@@ -525,7 +531,7 @@ mod tests {
     fn a_file_without_permission_list_is_readable_by_everyone() {
         let message = open_message(
             Path::new("ateneo.toml"),
-            FileAccess::Open {
+            &FileAccess::Open {
                 readers: Vec::new(),
                 user: r"EQUIPO\james".to_string(),
             },
@@ -546,7 +552,7 @@ mod tests {
     fn the_unix_message_shows_the_mode_and_chmod() {
         let message = open_message(
             Path::new("/etc/ateneo/ateneo.toml"),
-            FileAccess::Open { mode: 0o644 },
+            &FileAccess::Open { mode: 0o644 },
         )
         .unwrap();
 

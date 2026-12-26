@@ -45,6 +45,10 @@ async fn count(pool: &PgPool, sql: &'static str, user: &str) -> i64 {
         .unwrap()
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "every call passes a result that is not used again"
+)]
 fn fails(result: sqlx::Result<impl Sized>) -> bool {
     result.is_err()
 }

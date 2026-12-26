@@ -37,6 +37,10 @@ pub struct Decision {
     pub colors: bool,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each field is an independent fact about the console"
+)]
 #[derive(Debug, Clone, Default)]
 pub struct Facts {
     pub stdin: bool,
@@ -175,6 +179,7 @@ pub struct Setup {
     relay: Option<windows::Relay>,
 }
 
+#[cfg_attr(not(windows), derive(Clone, Copy))]
 pub struct Console {
     stdin: bool,
     stdout: bool,
@@ -299,7 +304,7 @@ mod tests {
     }
 
     fn ancestors(names: &[&str]) -> Vec<String> {
-        names.iter().map(|name| name.to_string()).collect()
+        names.iter().map(ToString::to_string).collect()
     }
 
     #[test]

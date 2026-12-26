@@ -29,12 +29,11 @@ enum AfterFailure {
 pub(super) async fn connect() -> Result<(PgPool, Database), Exit> {
     let docker = Path::new(DOCKER_MARKER).exists();
     if let Some(url) = config::database_url_from_env(env_var)? {
-        return match connect_with_retries(&url, docker).await? {
-            Some(pool) => Ok((pool, Database::FromEnvironment { docker })),
-            None => {
-                cliclack::outro_cancel(t("init-db-gave-up")).or_cancel()?;
-                Err(Exit::Reported)
-            }
+        return if let Some(pool) = connect_with_retries(&url, docker).await? {
+            Ok((pool, Database::FromEnvironment { docker }))
+        } else {
+            cliclack::outro_cancel(t("init-db-gave-up")).or_cancel()?;
+            Err(Exit::Reported)
         };
     }
 
@@ -161,9 +160,10 @@ fn ask_credentials(
     address: &Address,
     previous: Option<&DatabaseParts>,
 ) -> Result<DatabaseParts, Exit> {
-    let suggested_user = previous
-        .map(|parts| parts.user.clone())
-        .unwrap_or_else(|| detect::suggested_user(env_var));
+    let suggested_user = previous.map_or_else(
+        || detect::suggested_user(env_var),
+        |parts| parts.user.clone(),
+    );
     let user = prompt::text(
         &t("init-db-user"),
         &t("init-db-user-example"),

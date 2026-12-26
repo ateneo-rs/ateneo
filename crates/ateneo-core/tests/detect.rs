@@ -97,7 +97,7 @@ fn other_server_suggests_localhost_and_default_port() {
 
 #[test]
 fn puts_ateneo_first_and_keeps_the_rest_in_order() {
-    let names = |list: &[&str]| list.iter().map(|name| name.to_string()).collect::<Vec<_>>();
+    let names = |list: &[&str]| list.iter().map(ToString::to_string).collect::<Vec<_>>();
 
     assert_eq!(
         detect::database_choices(names(&["biblioteca", "postgres", "ateneo", "tesis"])),

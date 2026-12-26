@@ -191,9 +191,10 @@ impl Session {
                 self.settle();
                 return found;
             }
-            if Instant::now() > deadline {
-                panic!("no apareció ninguno de {texts:?}. Pantalla:\n{screen}");
-            }
+            assert!(
+                Instant::now() <= deadline,
+                "no apareció ninguno de {texts:?}. Pantalla:\n{screen}"
+            );
             self.pump(Duration::from_millis(100));
         }
     }
@@ -625,7 +626,7 @@ fn sonda_modo_de_consola() {
         return;
     }
     let mut mode = 0;
-    let read = unsafe { GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mut mode) };
+    let read = unsafe { GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &raw mut mode) };
     assert_ne!(read, 0);
     println!("{PROBE_MARK}{mode}.");
 }

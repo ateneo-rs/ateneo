@@ -117,17 +117,16 @@ async fn create_in(loaded: &Config, prepared: Option<Account>) -> Result<(), Exi
     if others > 0 {
         cliclack::log::warning(tr_count("admin-create-others", others, &[])).or_cancel()?;
     }
-    let account = match prepared {
-        Some(account) => account,
-        None => {
-            let account = ask(&loaded.domain).await?;
-            cliclack::note(t("admin-create-summary-title"), summary(&account)).or_cancel()?;
-            if !prompt::yes_no(&t("admin-create-confirm"), false)? {
-                cliclack::outro_cancel(t("admin-create-not-confirmed")).or_cancel()?;
-                return Err(Exit::Cancelled);
-            }
-            account
+    let account = if let Some(account) = prepared {
+        account
+    } else {
+        let account = ask(&loaded.domain).await?;
+        cliclack::note(t("admin-create-summary-title"), summary(&account)).or_cancel()?;
+        if !prompt::yes_no(&t("admin-create-confirm"), false)? {
+            cliclack::outro_cancel(t("admin-create-not-confirmed")).or_cancel()?;
+            return Err(Exit::Cancelled);
         }
+        account
     };
     match admin::create_super_admin(&pool, &account, OffsetDateTime::now_utc()).await? {
         Outcome::Created { .. } => {
@@ -150,6 +149,7 @@ struct ResetRequest {
     yes: bool,
 }
 
+#[derive(Clone, Copy)]
 enum Refusal {
     NotSuperAdmin,
     Disabled,

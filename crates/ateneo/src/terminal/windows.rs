@@ -37,7 +37,7 @@ pub fn enable_virtual_terminal() -> VirtualTerminal {
         unsafe {
             let handle = GetStdHandle(id);
             let mut mode = 0;
-            if GetConsoleMode(handle, &mut mode) == 0
+            if GetConsoleMode(handle, &raw mut mode) == 0
                 || mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0
             {
                 continue;
@@ -72,7 +72,7 @@ pub fn console_font_is_truetype() -> bool {
         let handle = GetStdHandle(STD_ERROR_HANDLE);
         let mut info: CONSOLE_FONT_INFOEX = zeroed();
         info.cbSize = size;
-        if GetCurrentConsoleFontEx(handle, 0, &mut info) == 0 {
+        if GetCurrentConsoleFontEx(handle, 0, &raw mut info) == 0 {
             return true;
         }
         info.FontFamily & u32::from(TMPF_TRUETYPE) != 0
@@ -249,7 +249,7 @@ fn processes() -> HashMap<u32, (u32, String)> {
         }
         let mut entry: PROCESSENTRY32W = zeroed();
         entry.dwSize = size;
-        let mut found = Process32FirstW(snapshot, &mut entry) != 0;
+        let mut found = Process32FirstW(snapshot, &raw mut entry) != 0;
         while found {
             let name = entry
                 .szExeFile
@@ -260,7 +260,7 @@ fn processes() -> HashMap<u32, (u32, String)> {
                 entry.th32ProcessID,
                 (entry.th32ParentProcessID, String::from_utf16_lossy(name)),
             );
-            found = Process32NextW(snapshot, &mut entry) != 0;
+            found = Process32NextW(snapshot, &raw mut entry) != 0;
         }
         CloseHandle(snapshot);
     }
