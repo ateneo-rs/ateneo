@@ -97,6 +97,26 @@ codes, use `cast_signed` or `cast_unsigned`.
 There are no exceptions today. If one is needed, add
 `#[expect(clippy::..., reason = "...")]` only to that code.
 
+## Pedantic lints
+
+The `pedantic` group of clippy is on as `warn`, also for tests. CI runs
+clippy with `-D warnings`, so a pedantic warning fails there. The lints
+above stay in `deny`.
+
+Five lints of the group are off in `[workspace.lints.clippy]`:
+
+- `missing_errors_doc` and `missing_panics_doc` ask for doc comments, and
+  the code has no comments.
+- `must_use_candidate` asks for `#[must_use]` on almost every public
+  function.
+- `assert_is_empty` makes the assertions harder to read.
+- `too_many_lines` sets an arbitrary limit of 100 lines.
+
+Fix the code when clippy reports a pedantic lint. If the code is right as
+it is, add `#[expect(clippy::..., reason = "...")]` only to that code. Do
+not turn off another lint for the whole workspace without the
+maintainer's approval.
+
 ## Dependencies
 
 Before adding a new dependency, explain why it is needed and check that it
