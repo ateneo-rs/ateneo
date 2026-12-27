@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use argon2::{Algorithm, Argon2, Params, PasswordHasher, Version};
 use ateneo_core::auth::common;
-use ateneo_core::auth::context::{Context, Kind};
+use ateneo_core::auth::context::{self, Context, Kind};
 use ateneo_core::auth::hashing::{self, Verification};
 use ateneo_core::auth::policy::{self, Problem};
 use tokio::task::JoinSet;
@@ -239,6 +239,14 @@ fn email_local_part_is_rejected() {
 fn words_under_four_letters_do_not_count() {
     let context = bare_context();
     assert_eq!(policy::check("banana liana tropical", &context), Ok(()));
+}
+
+#[test]
+fn folding_never_needs_more_than_twice_the_bytes() {
+    for c in char::MIN..=char::MAX {
+        let text = c.to_string();
+        assert!(context::fold(&text).len() <= 2 * text.len(), "{c:?}");
+    }
 }
 
 #[tokio::test]

@@ -10,6 +10,7 @@ use argon2::{
 };
 use tokio::sync::{AcquireError, Semaphore};
 use tokio::task::JoinError;
+use zeroize::Zeroizing;
 
 pub const MEMORY_KIB: u32 = 47_104;
 pub const ITERATIONS: u32 = 1;
@@ -72,7 +73,7 @@ pub fn started_hashes() -> usize {
 
 pub async fn hash(password: &str) -> Result<String, HashError> {
     let permit = PERMITS.acquire().await?;
-    let password = password.to_owned();
+    let password = Zeroizing::new(password.to_owned());
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let _running = Running::start();
@@ -83,7 +84,7 @@ pub async fn hash(password: &str) -> Result<String, HashError> {
 
 pub async fn verify(password: &str, stored: Option<&str>) -> Result<Verification, HashError> {
     let permit = PERMITS.acquire().await?;
-    let password = password.to_owned();
+    let password = Zeroizing::new(password.to_owned());
     let stored = stored.map(str::to_owned);
     tokio::task::spawn_blocking(move || {
         let _permit = permit;

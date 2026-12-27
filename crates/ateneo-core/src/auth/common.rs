@@ -4,13 +4,16 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+use zeroize::Zeroizing;
+
 const LIST: &str = include_str!("../../data/common-passwords.txt");
 
 static PASSWORDS: LazyLock<HashSet<&'static str>> =
     LazyLock::new(|| LIST.lines().filter(|line| !line.is_empty()).collect());
 
 pub fn is_common(password: &str) -> bool {
-    PASSWORDS.contains(password.to_lowercase().as_str())
+    let lower = Zeroizing::new(password.to_lowercase());
+    PASSWORDS.contains(lower.as_str())
 }
 
 pub fn count() -> usize {

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use zeroize::Zeroizing;
+
 const FIXED_WORDS: [&str; 3] = ["ateneo", "repositorio", "institucional"];
 const SEPARATORS: [char; 5] = [' ', '.', '-', '_', '+'];
 const MIN_WORD_LENGTH: usize = 4;
@@ -26,7 +28,7 @@ pub struct Context<'a> {
 
 impl Context<'_> {
     pub fn find_in(&self, password: &str) -> Option<Kind> {
-        let folded = fold(password);
+        let folded = Zeroizing::new(fold(password));
         self.words()
             .into_iter()
             .find(|(_, word)| folded.contains(word.as_str()))
@@ -75,17 +77,16 @@ fn push(words: &mut Vec<(Kind, String)>, kind: Kind, word: &str, min_length: usi
 }
 
 pub fn fold(text: &str) -> String {
-    text.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
-            'é' | 'è' | 'ë' | 'ê' => 'e',
-            'í' | 'ì' | 'ï' | 'î' => 'i',
-            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
-            'ú' | 'ù' | 'ü' | 'û' => 'u',
-            'ñ' => 'n',
-            'ç' => 'c',
-            other => other,
-        })
-        .collect()
+    let mut folded = String::with_capacity(text.len().saturating_mul(2));
+    folded.extend(text.chars().flat_map(char::to_lowercase).map(|c| match c {
+        'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
+        'é' | 'è' | 'ë' | 'ê' => 'e',
+        'í' | 'ì' | 'ï' | 'î' => 'i',
+        'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+        'ú' | 'ù' | 'ü' | 'û' => 'u',
+        'ñ' => 'n',
+        'ç' => 'c',
+        other => other,
+    }));
+    folded
 }
