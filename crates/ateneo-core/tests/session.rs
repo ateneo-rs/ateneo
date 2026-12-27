@@ -74,14 +74,16 @@ fn tokens_are_random_and_parse_back() {
     assert_eq!(text.len(), TOKEN_TEXT_LEN);
     assert_ne!(text, second.to_text());
     assert_eq!(Token::parse(&text).unwrap().hash(), first.hash());
-    assert!(!format!("{first:?}").contains(&text));
+    let shown = format!("{first:?}");
+    assert_eq!(shown, "Token([REDACTED])");
+    assert!(!shown.contains(text.as_str()));
 }
 
 #[test]
 fn malformed_tokens_are_rejected() {
     let text = Token::generate().unwrap().to_text();
     assert!(Token::parse(&text[..42]).is_none());
-    assert!(Token::parse(&format!("{text}A")).is_none());
+    assert!(Token::parse(&format!("{}A", text.as_str())).is_none());
     assert!(Token::parse(&"!".repeat(43)).is_none());
     assert!(Token::parse(&format!("{}=", &text[..42])).is_none());
     assert!(Token::parse("").is_none());
@@ -100,7 +102,7 @@ async fn only_the_token_hash_is_stored(pool: PgPool) {
             .await
             .unwrap();
     assert_eq!(stored, new.token.hash());
-    assert!(!row.contains(&text));
+    assert!(!row.contains(text.as_str()));
 }
 
 #[sqlx::test(migrations = false)]

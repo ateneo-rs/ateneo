@@ -5,16 +5,19 @@ use std::fmt;
 
 use base64ct::{Base64UrlUnpadded, Encoding};
 use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
+
+use super::keys::REDACTED;
 
 pub const TOKEN_BYTES: usize = 32;
 pub const TOKEN_TEXT_LEN: usize = 43;
 
-pub struct Token([u8; TOKEN_BYTES]);
+pub struct Token(Zeroizing<[u8; TOKEN_BYTES]>);
 
 impl Token {
     pub fn generate() -> Result<Self, getrandom::Error> {
-        let mut bytes = [0u8; TOKEN_BYTES];
-        getrandom::fill(&mut bytes)?;
+        let mut bytes = Zeroizing::new([0u8; TOKEN_BYTES]);
+        getrandom::fill(bytes.as_mut_slice())?;
         Ok(Self(bytes))
     }
 
@@ -22,25 +25,26 @@ impl Token {
         if text.len() != TOKEN_TEXT_LEN {
             return None;
         }
-        let mut bytes = [0u8; TOKEN_BYTES];
-        let decoded = Base64UrlUnpadded::decode(text, &mut bytes).ok()?;
+        let mut bytes = Zeroizing::new([0u8; TOKEN_BYTES]);
+        let decoded = Base64UrlUnpadded::decode(text, bytes.as_mut_slice()).ok()?;
         if decoded.len() != TOKEN_BYTES {
             return None;
         }
         Some(Self(bytes))
     }
 
-    pub fn to_text(&self) -> String {
-        Base64UrlUnpadded::encode_string(&self.0)
+    pub fn to_text(&self) -> Zeroizing<String> {
+        Zeroizing::new(Base64UrlUnpadded::encode_string(self.0.as_slice()))
     }
 
     pub fn hash(&self) -> [u8; 32] {
-        Sha256::digest(self.0).into()
+        Sha256::digest(self.0.as_slice()).into()
     }
 }
 
 impl fmt::Debug for Token {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Token(***)")
+        let Self(_) = self;
+        write!(f, "Token({REDACTED})")
     }
 }

@@ -73,7 +73,7 @@ async fn open_session(pool: &PgPool, user_id: Uuid) -> String {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    new.token.to_text()
+    new.token.to_text().to_string()
 }
 
 async fn with_role(pool: &PgPool, name: &str, key: &str) -> (Uuid, String) {

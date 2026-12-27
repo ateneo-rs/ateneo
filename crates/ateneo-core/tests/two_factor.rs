@@ -109,7 +109,7 @@ async fn session_token(pool: &PgPool, from: Option<IpAddr>, now: OffsetDateTime)
     let LoginOutcome::Success(new) = password_login(pool, from, now).await else {
         panic!("expected a session");
     };
-    new.token.to_text()
+    new.token.to_text().to_string()
 }
 
 async fn enable(pool: &PgPool, token: &str, now: OffsetDateTime) -> (TotpSeed, Vec<RecoveryCode>) {
@@ -831,7 +831,7 @@ async fn no_secret_reaches_the_audit_log(pool: PgPool) {
     else {
         panic!("login failed");
     };
-    let token = new.token.to_text();
+    let token = new.token.to_text().to_string();
     let other = challenge_text(&pool, ip(1), at(61)).await;
     second(&pool, &other, &codes[1].to_text(), ip(1), at(61)).await;
     two_factor::regenerate_codes(&pool, &token, ip(1), at(62))
@@ -903,5 +903,5 @@ async fn session_token_after_second_step(
     let SecondStepOutcome::Success(new) = outcome else {
         panic!("{outcome:?}");
     };
-    new.token.to_text()
+    new.token.to_text().to_string()
 }

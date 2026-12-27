@@ -103,7 +103,7 @@ async fn open_session(pool: &PgPool, user_id: Uuid, now: OffsetDateTime) -> Stri
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    new.token.to_text()
+    new.token.to_text().to_string()
 }
 
 async fn super_admin(pool: &PgPool) -> Uuid {
