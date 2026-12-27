@@ -122,6 +122,7 @@ dependencies = [
  "tokio",
  "vt100",
  "windows-sys 0.101.0",
+ "zeroize",
 ]
 
 [[package]]

@@ -24,6 +24,7 @@ serde_json.workspace = true
 sqlx.workspace = true
 sys-locale.workspace = true
 tokio.workspace = true
+zeroize.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

@@ -3,11 +3,16 @@
 
 use std::io::{self, BufRead};
 
+use ateneo_core::auth::password::Password;
+use ateneo_core::auth::policy;
 use console::{Key, Term};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::exit::{Exit, Prompt};
 use crate::i18n::{t, tr};
 use crate::terminal::{self, Mode};
+
+const PASSWORD_CAPACITY: usize = policy::MAX_LENGTH * 4;
 
 pub struct Choice<T> {
     pub value: T,
@@ -190,20 +195,21 @@ pub fn required(value: &str) -> Result<(), String> {
     }
 }
 
-pub fn password(prompt: &str) -> Result<String, Exit> {
+pub fn password(prompt: &str) -> Result<Password, Exit> {
     if plain() {
         return password_by_keys(prompt);
     }
     cliclack::password(prompt)
         .allow_empty()
         .interact()
+        .map(Password::new)
         .or_cancel()
 }
 
-fn password_by_keys(prompt: &str) -> Result<String, Exit> {
+fn password_by_keys(prompt: &str) -> Result<Password, Exit> {
     let term = Term::stderr();
     term.write_str(&format!("{prompt}: ")).or_cancel()?;
-    let mut value = String::new();
+    let mut value = Zeroizing::new(String::with_capacity(PASSWORD_CAPACITY));
     loop {
         match apply_key(&mut value, &term.read_key_raw().or_cancel()?) {
             Step::Typing => {}
@@ -216,10 +222,10 @@ fn password_by_keys(prompt: &str) -> Result<String, Exit> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug)]
 enum Step {
     Typing,
-    Done(String),
+    Done(Password),
     Cancelled,
 }
 
@@ -229,14 +235,26 @@ fn apply_key(value: &mut String, key: &Key) -> Step {
             value.clear();
             return Step::Cancelled;
         }
-        Key::Enter | Key::Char('\r' | '\n') => return Step::Done(std::mem::take(value)),
+        Key::Enter | Key::Char('\r' | '\n') => {
+            return Step::Done(Password::new(std::mem::take(value)));
+        }
         Key::Backspace | Key::Char('\u{8}' | '\u{7f}') => {
             value.pop();
         }
-        Key::Char(c) if !c.is_control() => value.push(*c),
+        Key::Char(c) if !c.is_control() => push_erasing(value, *c),
         _ => {}
     }
     Step::Typing
+}
+
+fn push_erasing(value: &mut String, c: char) {
+    if value.capacity() - value.len() < c.len_utf8() {
+        let capacity = value.capacity().saturating_mul(2).max(PASSWORD_CAPACITY);
+        let mut larger = String::with_capacity(capacity);
+        larger.push_str(value);
+        std::mem::replace(value, larger).zeroize();
+    }
+    value.push(c);
 }
 
 pub enum Spinner {
@@ -354,36 +372,51 @@ mod tests {
         assert_eq!(yes_or_no("quizás", true), None);
     }
 
+    fn keeps_typing(value: &mut String, key: &Key) -> bool {
+        matches!(apply_key(value, key), Step::Typing)
+    }
+
+    fn finished(value: &mut String, key: &Key) -> Password {
+        match apply_key(value, key) {
+            Step::Done(password) => password,
+            other => panic!("{other:?}"),
+        }
+    }
+
     #[test]
     fn password_keys_handle_backspace_enter_and_pasted_text() {
         let mut value = String::new();
         for key in "clave".chars().map(Key::Char) {
-            assert_eq!(apply_key(&mut value, &key), Step::Typing);
+            assert!(keeps_typing(&mut value, &key));
         }
-        assert_eq!(apply_key(&mut value, &Key::Backspace), Step::Typing);
-        assert_eq!(apply_key(&mut value, &Key::Char('\u{7f}')), Step::Typing);
-        assert_eq!(apply_key(&mut value, &Key::Char('\u{8}')), Step::Typing);
+        assert!(keeps_typing(&mut value, &Key::Backspace));
+        assert!(keeps_typing(&mut value, &Key::Char('\u{7f}')));
+        assert!(keeps_typing(&mut value, &Key::Char('\u{8}')));
         for key in "ñé 9".chars().map(Key::Char) {
             apply_key(&mut value, &key);
         }
-        assert_eq!(apply_key(&mut value, &Key::Escape), Step::Typing);
-        assert_eq!(apply_key(&mut value, &Key::ArrowLeft), Step::Typing);
-        assert_eq!(apply_key(&mut value, &Key::Char('\t')), Step::Typing);
-        assert_eq!(
-            apply_key(&mut value, &Key::Enter),
-            Step::Done("clñé 9".to_string())
-        );
+        assert!(keeps_typing(&mut value, &Key::Escape));
+        assert!(keeps_typing(&mut value, &Key::ArrowLeft));
+        assert!(keeps_typing(&mut value, &Key::Char('\t')));
+        assert_eq!(finished(&mut value, &Key::Enter).expose(), "clñé 9");
         assert!(value.is_empty());
     }
 
     #[test]
     fn backspace_on_an_empty_password_does_nothing() {
         let mut value = String::new();
-        assert_eq!(apply_key(&mut value, &Key::Backspace), Step::Typing);
-        assert_eq!(
-            apply_key(&mut value, &Key::Char('\r')),
-            Step::Done(String::new())
-        );
+        assert!(keeps_typing(&mut value, &Key::Backspace));
+        assert_eq!(finished(&mut value, &Key::Char('\r')).expose(), "");
+    }
+
+    #[test]
+    fn passwords_longer_than_the_reserved_space_stay_whole() {
+        let long = "ñ".repeat(PASSWORD_CAPACITY);
+        let mut value = String::new();
+        for key in long.chars().map(Key::Char) {
+            assert!(keeps_typing(&mut value, &key));
+        }
+        assert_eq!(finished(&mut value, &Key::Enter).expose(), long);
     }
 
     #[test]
@@ -394,7 +427,7 @@ mod tests {
                 apply_key(&mut value, &typed);
             }
 
-            assert_eq!(apply_key(&mut value, &key), Step::Cancelled);
+            assert!(matches!(apply_key(&mut value, &key), Step::Cancelled));
             assert!(value.is_empty());
         }
     }
@@ -406,12 +439,13 @@ mod tests {
             apply_key(&mut value, &typed);
         }
 
-        assert_eq!(apply_key(&mut value, &Key::Char('\u{4}')), Step::Cancelled);
+        let ctrl_d = Key::Char('\u{4}');
+        assert!(matches!(apply_key(&mut value, &ctrl_d), Step::Cancelled));
         assert!(value.is_empty());
-        assert_eq!(
-            apply_key(&mut String::new(), &Key::Char('\u{4}')),
+        assert!(matches!(
+            apply_key(&mut String::new(), &ctrl_d),
             Step::Cancelled
-        );
+        ));
     }
 
     #[test]

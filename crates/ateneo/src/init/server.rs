@@ -175,7 +175,7 @@ fn ask_credentials(
         host: address.host.clone(),
         port: address.port,
         user,
-        password,
+        password: password.expose().to_string(),
         database: String::new(),
     })
 }

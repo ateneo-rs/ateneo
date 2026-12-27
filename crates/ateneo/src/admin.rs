@@ -11,11 +11,13 @@ use ateneo_core::auth::admin::{
 use ateneo_core::auth::context::Kind;
 use ateneo_core::auth::keys::LoginEmailKey;
 use ateneo_core::auth::mfa;
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::policy::{self, Problem};
 use ateneo_core::config::{self, Config};
 use ateneo_core::{db, settings};
 use sqlx::PgPool;
 use sqlx::types::time::OffsetDateTime;
+use zeroize::Zeroizing;
 
 use crate::exit::{Exit, Prompt, db_error, detailed, hash_error};
 use crate::i18n::{t, tr, tr_count};
@@ -144,7 +146,7 @@ async fn create_in(loaded: &Config, prepared: Option<Account>) -> Result<(), Exi
 
 struct ResetRequest {
     email: Option<String>,
-    password: Option<String>,
+    password: Option<Password>,
     login_key: Option<LoginEmailKey>,
     yes: bool,
 }
@@ -206,7 +208,7 @@ fn chosen_email(
     }
 }
 
-fn password_from_env(email: Option<&str>, yes: bool) -> Result<String, Exit> {
+fn password_from_env(email: Option<&str>, yes: bool) -> Result<Password, Exit> {
     let file = config::env_value(env_var, ENV_PASSWORD_FILE);
     let missing: Vec<&str> = [
         (ENV_EMAIL, email.is_none()),
@@ -318,11 +320,11 @@ fn account_hint(account: &SuperAdmin) -> String {
 }
 
 async fn checked_password(
-    password: &str,
+    password: &Password,
     domain: &str,
     account: &SuperAdmin,
 ) -> Result<NewPassword, Exit> {
-    match admin::prepare_password(password, domain, account).await {
+    match admin::prepare_password(password.expose(), domain, account).await {
         Ok(Ok(password)) => Ok(password),
         Ok(Err(problem)) => Err(Exit::Failed(tr(
             "admin-variable-invalid",
@@ -342,16 +344,16 @@ async fn ask_password(domain: &str, account: &SuperAdmin) -> Result<NewPassword,
             "admin-reset-password",
             &[("min", policy::MIN_LENGTH.to_string())],
         ))?;
-        if let Err(problem) = policy::check(&password, &context) {
+        if let Err(problem) = policy::check(password.expose(), &context) {
             cliclack::log::error(problem_message(problem)).or_cancel()?;
             continue;
         }
         let again = prompt::password(&t("admin-password-again"))?;
-        if again != password {
+        if again.expose() != password.expose() {
             cliclack::log::error(t("admin-password-mismatch")).or_cancel()?;
             continue;
         }
-        return match admin::prepare_password(&password, domain, account).await {
+        return match admin::prepare_password(password.expose(), domain, account).await {
             Ok(Ok(password)) => Ok(password),
             Ok(Err(problem)) => Err(Exit::Failed(problem_message(problem))),
             Err(err) => Err(Exit::Failed(hash_error(&err))),
@@ -421,7 +423,7 @@ pub async fn from_variables(variables: &Variables, domain: &str) -> Result<Accou
     let new = NewAdmin {
         display_name: &variables.name,
         email: &variables.email,
-        password: &password,
+        password: password.expose(),
     };
     match admin::prepare(&new, domain).await {
         Ok(Ok(account)) => Ok(account),
@@ -445,19 +447,20 @@ pub async fn ask(domain: &str) -> Result<Account, Exit> {
             "admin-password",
             &[("min", policy::MIN_LENGTH.to_string())],
         ))?;
-        if let Err(problem) = policy::check(&password, &admin::context(domain, &name, &email)) {
+        let context = admin::context(domain, &name, &email);
+        if let Err(problem) = policy::check(password.expose(), &context) {
             cliclack::log::error(problem_message(problem)).or_cancel()?;
             continue;
         }
         let again = prompt::password(&t("admin-password-again"))?;
-        if again != password {
+        if again.expose() != password.expose() {
             cliclack::log::error(t("admin-password-mismatch")).or_cancel()?;
             continue;
         }
         let new = NewAdmin {
             display_name: &name,
             email: &email,
-            password: &password,
+            password: password.expose(),
         };
         return match admin::prepare(&new, domain).await {
             Ok(Ok(account)) => Ok(account),
@@ -525,7 +528,7 @@ fn variable_message(invalid: Invalid) -> String {
     )
 }
 
-fn read_password_file(path: &Path) -> Result<String, Exit> {
+fn read_password_file(path: &Path) -> Result<Password, Exit> {
     let shown = [
         ("variable", ENV_PASSWORD_FILE.to_string()),
         ("path", path.display().to_string()),
@@ -549,24 +552,26 @@ fn read_password_file(path: &Path) -> Result<String, Exit> {
     })
 }
 
-fn read_limited(path: &Path) -> Result<String, FileProblem> {
+fn read_limited(path: &Path) -> Result<Password, FileProblem> {
     let file = File::open(path).map_err(|err| match err.kind() {
         io::ErrorKind::NotFound => FileProblem::NotFound,
         _ => FileProblem::Read(err),
     })?;
-    let mut bytes = Vec::new();
-    file.take(PASSWORD_FILE_MAX_BYTES + 1)
+    let limit = PASSWORD_FILE_MAX_BYTES + 1;
+    let capacity = usize::try_from(limit).unwrap_or_default();
+    let mut bytes = Zeroizing::new(Vec::with_capacity(capacity));
+    file.take(limit)
         .read_to_end(&mut bytes)
         .map_err(FileProblem::Read)?;
     if !u64::try_from(bytes.len()).is_ok_and(|length| length <= PASSWORD_FILE_MAX_BYTES) {
         return Err(FileProblem::TooLarge);
     }
-    let text = String::from_utf8(bytes).map_err(|_| FileProblem::NotText)?;
-    let password = without_final_newline(&text);
+    let text = std::str::from_utf8(&bytes).map_err(|_| FileProblem::NotText)?;
+    let password = without_final_newline(text);
     if password.is_empty() {
         return Err(FileProblem::Empty);
     }
-    Ok(password.to_string())
+    Ok(Password::new(password))
 }
 
 fn without_final_newline(text: &str) -> &str {
@@ -672,7 +677,10 @@ mod tests {
     #[test]
     fn password_files_keep_spaces_and_lose_one_newline() {
         let path = temp_file("spaces", b" nubes moradas sobre quito \r\n");
-        assert_eq!(read_limited(&path).unwrap(), " nubes moradas sobre quito ");
+        assert_eq!(
+            read_limited(&path).unwrap().expose(),
+            " nubes moradas sobre quito "
+        );
         fs::remove_file(path).unwrap();
     }
 
@@ -706,7 +714,7 @@ mod tests {
 
         let exact = vec![b'y'; 4096];
         let path = temp_file("exact", &exact);
-        assert_eq!(read_limited(&path).unwrap().len(), 4096);
+        assert_eq!(read_limited(&path).unwrap().expose().len(), 4096);
         fs::remove_file(path).unwrap();
     }
 

@@ -10,6 +10,7 @@ pub mod hashing;
 pub mod keys;
 pub mod login;
 pub mod mfa;
+pub mod password;
 pub mod permission;
 pub mod policy;
 pub mod recovery;

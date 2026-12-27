@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use ateneo_core::auth::challenge::ChallengeToken;
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::recovery::RecoveryCode;
 use ateneo_core::auth::totp::{
     self, Algorithm, DIGITS, SEED_BYTES, STEP_SECONDS, TotpError, TotpSeed,
@@ -208,4 +209,9 @@ fn secret_types_hide_their_contents_in_debug() {
     let shown = format!("{token:?}");
     assert_eq!(shown, "ChallengeToken([REDACTED])");
     assert!(!shown.contains(token.to_text().as_str()));
+
+    let password = Password::new("nubes moradas sobre quito");
+    assert_eq!(password.expose(), "nubes moradas sobre quito");
+    assert_eq!(format!("{password:?}"), "Password([REDACTED])");
+    assert_eq!(format!("{password:#?}"), "Password([REDACTED])");
 }
