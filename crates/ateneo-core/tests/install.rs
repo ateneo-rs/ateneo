@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
 use ateneo_core::auth::admin::{self, Account, NewAdmin};
+use ateneo_core::auth::password::Password;
 use ateneo_core::install::{self, DatabaseSource, Install, Saved};
 use ateneo_core::settings;
 use serde_json::{Value, json};
@@ -32,7 +33,7 @@ async fn account(email: &str) -> Account {
     let new = NewAdmin {
         display_name: "Ana Pérez",
         email,
-        password: PASSWORD,
+        password: &Password::new(PASSWORD),
     };
     admin::prepare(&new, DOMAIN).await.unwrap().unwrap()
 }

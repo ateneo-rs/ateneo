@@ -10,6 +10,7 @@ use ateneo_core::auth::challenge;
 use ateneo_core::auth::hashing;
 use ateneo_core::auth::keys::EncryptionKey;
 use ateneo_core::auth::login::{self, LoginOutcome, ReauthOutcome, SecondStepOutcome};
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::recovery::RecoveryCode;
 use ateneo_core::auth::session::{self, Client};
 use ateneo_core::auth::totp::{self, Algorithm, DIGITS, STEP_SECONDS, TotpSeed};
@@ -96,7 +97,7 @@ async fn password_login(pool: &PgPool, from: Option<IpAddr>, now: OffsetDateTime
         pool,
         &key().login_email_key(),
         EMAIL,
-        PASSWORD,
+        &Password::new(PASSWORD),
         client(from),
         now,
     )
@@ -549,7 +550,7 @@ async fn changes_need_a_recent_password(pool: PgPool) {
         &pool,
         &key().login_email_key(),
         &fresh,
-        PASSWORD,
+        &Password::new(PASSWORD),
         client(ip(1)),
         late,
     )

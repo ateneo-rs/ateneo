@@ -8,6 +8,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use ateneo_core::auth::hashing;
 use ateneo_core::auth::keys::{EncryptionKey, LoginEmailKey};
 use ateneo_core::auth::login::{self, LoginOutcome, ReauthOutcome};
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::policy;
 use ateneo_core::auth::session::Client;
 use sqlx::PgPool;
@@ -66,8 +67,9 @@ async fn last_reason(pool: &PgPool) -> (bool, Option<String>) {
 }
 
 async fn login_once(pool: &PgPool, email: &str, password: &str, last: u8) -> (LoginOutcome, usize) {
+    let password = Password::new(password);
     let before = hashing::started_hashes();
-    let outcome = login::login(pool, &key(), email, password, client(last), now())
+    let outcome = login::login(pool, &key(), email, &password, client(last), now())
         .await
         .unwrap();
     (outcome, hashing::started_hashes() - before)
@@ -133,8 +135,9 @@ async fn overlong_passwords_fail_like_wrong_ones_with_one_argon2id(pool: PgPool)
     };
     let token = session.token.to_text();
 
+    let password = Password::new(WRONG);
     let before = hashing::started_hashes();
-    let wrong = login::reauthenticate(&pool, &key(), &token, WRONG, client(3), now())
+    let wrong = login::reauthenticate(&pool, &key(), &token, &password, client(3), now())
         .await
         .unwrap();
     assert!(matches!(wrong, ReauthOutcome::Failure), "{wrong:?}");
@@ -144,8 +147,9 @@ async fn overlong_passwords_fail_like_wrong_ones_with_one_argon2id(pool: PgPool)
         (false, Some("bad_password".into()))
     );
 
+    let password = Password::new(long.as_str());
     let before = hashing::started_hashes();
-    let outcome = login::reauthenticate(&pool, &key(), &token, &long, client(3), now())
+    let outcome = login::reauthenticate(&pool, &key(), &token, &password, client(3), now())
         .await
         .unwrap();
     assert!(matches!(outcome, ReauthOutcome::Failure), "{outcome:?}");

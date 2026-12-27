@@ -13,6 +13,7 @@ use super::AuthError;
 use super::challenge::{self, ChallengeToken};
 use super::hashing::{self, Verification};
 use super::keys::{EncryptionKey, LoginEmailKey, normalize_email};
+use super::password::Password;
 use super::policy;
 use super::recovery::{self, RecoveryCode};
 use super::seal::{self, SealError, SealedSeed};
@@ -181,7 +182,7 @@ pub async fn login(
     pool: &PgPool,
     key: &LoginEmailKey,
     email: &str,
-    password: &str,
+    password: &Password,
     client: Client<'_>,
     now: OffsetDateTime,
 ) -> Result<LoginOutcome, AuthError> {
@@ -308,7 +309,7 @@ pub async fn reauthenticate(
     pool: &PgPool,
     key: &LoginEmailKey,
     token_text: &str,
-    password: &str,
+    password: &Password,
     client: Client<'_>,
     now: OffsetDateTime,
 ) -> Result<ReauthOutcome, AuthError> {
@@ -519,10 +520,11 @@ async fn check_password(
     pool: &PgPool,
     key: &LoginEmailKey,
     email: &str,
-    password: &str,
+    password: &Password,
     ip: Option<IpAddr>,
     now: OffsetDateTime,
 ) -> Result<Checked, AuthError> {
+    let password = password.expose();
     let email = normalize_email(email);
     let email_hash = key.email_hash(&email);
     let network = ip.map(throttle::network);

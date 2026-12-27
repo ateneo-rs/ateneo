@@ -12,6 +12,7 @@ use super::context::Context;
 use super::hashing::{self, HashError};
 use super::keys::LoginEmailKey;
 use super::mfa;
+use super::password::Password;
 use super::policy::{self, Problem};
 use super::roles::ROLES_LOCK_NAMESPACE;
 use super::session::{self, RevokeReason, SENSITIVE_IDLE_TIMEOUT};
@@ -78,7 +79,7 @@ const CLEAR_ATTEMPTS_SQL: &str =
 pub struct NewAdmin<'a> {
     pub display_name: &'a str,
     pub email: &'a str,
-    pub password: &'a str,
+    pub password: &'a Password,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,10 +189,11 @@ pub async fn prepare(
     let Some(email) = clean_email(new.email) else {
         return Ok(Err(Invalid::Email));
     };
-    if let Err(problem) = policy::check(new.password, &context(domain, &display_name, &email)) {
+    let password = new.password.expose();
+    if let Err(problem) = policy::check(password, &context(domain, &display_name, &email)) {
         return Ok(Err(Invalid::Password(problem)));
     }
-    let password_hash = hashing::hash(new.password).await?;
+    let password_hash = hashing::hash(password).await?;
     Ok(Ok(Account {
         display_name,
         email,
@@ -257,10 +259,11 @@ pub async fn find(pool: &PgPool, email: &str, now: OffsetDateTime) -> sqlx::Resu
 }
 
 pub async fn prepare_password(
-    password: &str,
+    password: &Password,
     domain: &str,
     account: &SuperAdmin,
 ) -> Result<Result<NewPassword, Problem>, HashError> {
+    let password = password.expose();
     let context = context(domain, &account.display_name, &account.email);
     if let Err(problem) = policy::check(password, &context) {
         return Ok(Err(problem));

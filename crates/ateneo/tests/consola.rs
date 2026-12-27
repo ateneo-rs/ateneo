@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use ateneo_core::auth::admin::{self, NewAdmin};
 use ateneo_core::auth::hashing::{self, Verification};
+use ateneo_core::auth::password::Password;
 use ateneo_core::config::NewConfig;
 use ateneo_core::install::{self, DatabaseSource, Install};
 use portable_pty::{Child, CommandBuilder, ExitStatus, PtySize};
@@ -370,7 +371,7 @@ async fn installed_site(pool: &PgPool, first_admin: Option<&str>) -> String {
             let new = NewAdmin {
                 display_name: "Primera Persona",
                 email,
-                password: ADMIN_PASSWORD,
+                password: &Password::new(ADMIN_PASSWORD),
             };
             Some(admin::prepare(&new, SITE_DOMAIN).await.unwrap().unwrap())
         }
@@ -397,7 +398,7 @@ async fn add_super_admin(pool: &PgPool, name: &str, email: &str) {
     let new = NewAdmin {
         display_name: name,
         email,
-        password: ADMIN_PASSWORD,
+        password: &Password::new(ADMIN_PASSWORD),
     };
     let account = admin::prepare(&new, SITE_DOMAIN).await.unwrap().unwrap();
     admin::create_super_admin(pool, &account, OffsetDateTime::now_utc())

@@ -8,6 +8,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use ateneo_core::auth::hashing;
 use ateneo_core::auth::keys::EncryptionKey;
 use ateneo_core::auth::login::{self, LoginOutcome};
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::session::Client;
 use sqlx::PgPool;
 use sqlx::types::time::OffsetDateTime;
@@ -80,8 +81,9 @@ async fn every_failure_computes_exactly_one_argon2id(pool: PgPool) {
         ("persona@ejemplo.edu", WRONG),
     ];
     for (email, password) in cases {
+        let password = Password::new(password);
         let before = hashing::started_hashes();
-        let outcome = login::login(&pool, &key, email, password, client, now)
+        let outcome = login::login(&pool, &key, email, &password, client, now)
             .await
             .unwrap();
         assert!(

@@ -12,6 +12,7 @@ use ateneo_core::auth::admin::{
 use ateneo_core::auth::context::Kind;
 use ateneo_core::auth::keys::{EncryptionKey, LoginEmailKey};
 use ateneo_core::auth::login::{self, LoginOutcome};
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::policy::Problem;
 use ateneo_core::auth::session::Client;
 use ateneo_core::auth::{authz, mfa};
@@ -47,7 +48,7 @@ async fn prepare(name: &str, email: &str, password: &str) -> Result<Account, Inv
     let new = NewAdmin {
         display_name: name,
         email,
-        password,
+        password: &Password::new(password),
     };
     admin::prepare(&new, DOMAIN).await.unwrap()
 }
@@ -275,7 +276,8 @@ async fn the_new_account_can_log_in(pool: PgPool) {
         user_agent: None,
     };
 
-    let outcome = login::login(&pool, &key, EMAIL, PASSWORD, client, now())
+    let password = Password::new(PASSWORD);
+    let outcome = login::login(&pool, &key, EMAIL, &password, client, now())
         .await
         .unwrap();
 
@@ -320,7 +322,8 @@ fn client() -> Client<'static> {
 }
 
 async fn log_in(pool: &PgPool, password: &str, at: OffsetDateTime) -> LoginOutcome {
-    login::login(pool, &login_key(), EMAIL, password, client(), at)
+    let password = Password::new(password);
+    login::login(pool, &login_key(), EMAIL, &password, client(), at)
         .await
         .unwrap()
 }
@@ -333,7 +336,7 @@ async fn found(pool: &PgPool, email: &str) -> SuperAdmin {
 }
 
 async fn new_password(account: &SuperAdmin) -> NewPassword {
-    admin::prepare_password(NEW_PASSWORD, DOMAIN, account)
+    admin::prepare_password(&Password::new(NEW_PASSWORD), DOMAIN, account)
         .await
         .unwrap()
         .unwrap()
@@ -632,7 +635,7 @@ async fn the_reset_password_follows_the_policy_and_stays_out_of_the_audit(pool: 
         ),
     ] {
         assert_eq!(
-            admin::prepare_password(password, DOMAIN, &account)
+            admin::prepare_password(&Password::new(password), DOMAIN, &account)
                 .await
                 .unwrap()
                 .err(),

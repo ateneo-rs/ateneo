@@ -9,6 +9,7 @@ use std::time::Duration;
 use ateneo_core::auth::hashing;
 use ateneo_core::auth::keys::EncryptionKey;
 use ateneo_core::auth::login::{self, LoginOutcome, SecondStepOutcome};
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::recovery::RecoveryCode;
 use ateneo_core::auth::session::Client;
 use ateneo_core::auth::totp::{self, Algorithm, DIGITS, STEP_SECONDS};
@@ -48,7 +49,7 @@ async fn login(pool: &PgPool, n: u8, now: OffsetDateTime) -> LoginOutcome {
         pool,
         &key().login_email_key(),
         EMAIL,
-        PASSWORD,
+        &Password::new(PASSWORD),
         client(n),
         now,
     )

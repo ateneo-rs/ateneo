@@ -324,7 +324,7 @@ async fn checked_password(
     domain: &str,
     account: &SuperAdmin,
 ) -> Result<NewPassword, Exit> {
-    match admin::prepare_password(password.expose(), domain, account).await {
+    match admin::prepare_password(password, domain, account).await {
         Ok(Ok(password)) => Ok(password),
         Ok(Err(problem)) => Err(Exit::Failed(tr(
             "admin-variable-invalid",
@@ -353,7 +353,7 @@ async fn ask_password(domain: &str, account: &SuperAdmin) -> Result<NewPassword,
             cliclack::log::error(t("admin-password-mismatch")).or_cancel()?;
             continue;
         }
-        return match admin::prepare_password(password.expose(), domain, account).await {
+        return match admin::prepare_password(&password, domain, account).await {
             Ok(Ok(password)) => Ok(password),
             Ok(Err(problem)) => Err(Exit::Failed(problem_message(problem))),
             Err(err) => Err(Exit::Failed(hash_error(&err))),
@@ -423,7 +423,7 @@ pub async fn from_variables(variables: &Variables, domain: &str) -> Result<Accou
     let new = NewAdmin {
         display_name: &variables.name,
         email: &variables.email,
-        password: password.expose(),
+        password: &password,
     };
     match admin::prepare(&new, domain).await {
         Ok(Ok(account)) => Ok(account),
@@ -460,7 +460,7 @@ pub async fn ask(domain: &str) -> Result<Account, Exit> {
         let new = NewAdmin {
             display_name: &name,
             email: &email,
-            password: password.expose(),
+            password: &password,
         };
         return match admin::prepare(&new, domain).await {
             Ok(Ok(account)) => Ok(account),

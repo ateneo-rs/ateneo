@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 use ateneo_core::auth::admin;
+use ateneo_core::auth::password::Password;
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -49,7 +50,7 @@ async fn super_admin(pool: &PgPool, display_name: &str, email: &str) -> Uuid {
     let new = admin::NewAdmin {
         display_name,
         email,
-        password: ADMIN_PASSWORD,
+        password: &Password::new(ADMIN_PASSWORD),
     };
     let account = admin::prepare(&new, "viejo.edu.ec").await.unwrap().unwrap();
     match admin::create_super_admin(pool, &account, OffsetDateTime::now_utc())

@@ -7,6 +7,7 @@ use std::process::Output;
 
 use ateneo_core::auth::admin;
 use ateneo_core::auth::hashing::{self, Verification};
+use ateneo_core::auth::password::Password;
 use sqlx::PgPool;
 use sqlx::types::time::OffsetDateTime;
 
@@ -413,7 +414,7 @@ async fn automatic_init_with_a_taken_email_writes_no_file(pool: PgPool) {
     let new = admin::NewAdmin {
         display_name: "Otra Persona",
         email: "ADMIN@demo.edu.ec",
-        password: ADMIN_PASSWORD,
+        password: &Password::new(ADMIN_PASSWORD),
     };
     let first = admin::prepare(&new, "repositorio.demo.edu.ec")
         .await

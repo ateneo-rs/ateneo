@@ -10,6 +10,7 @@ use ateneo_core::auth::admin;
 use ateneo_core::auth::hashing::{self, Verification};
 use ateneo_core::auth::keys::{EncryptionKey, LoginEmailKey};
 use ateneo_core::auth::login::{self, LoginOutcome};
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::session::Client;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -56,7 +57,7 @@ async fn super_admin(pool: &PgPool, email: &str) -> Uuid {
     let new = admin::NewAdmin {
         display_name: "Ana Pérez",
         email,
-        password: ADMIN_PASSWORD,
+        password: &Password::new(ADMIN_PASSWORD),
     };
     let account = admin::prepare(&new, "viejo.edu.ec").await.unwrap().unwrap();
     match admin::create_super_admin(pool, &account, OffsetDateTime::now_utc())
@@ -77,7 +78,7 @@ async fn log_in(pool: &PgPool, key: &LoginEmailKey, email: &str, password: &str)
         pool,
         key,
         email,
-        password,
+        &Password::new(password),
         client,
         OffsetDateTime::now_utc(),
     )

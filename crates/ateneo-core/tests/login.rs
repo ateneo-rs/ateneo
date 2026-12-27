@@ -10,6 +10,7 @@ use argon2::{Algorithm, Argon2, Params, PasswordHasher, Version};
 use ateneo_core::auth::hashing;
 use ateneo_core::auth::keys::{EncryptionKey, LOGIN_EMAIL_LABEL, LoginEmailKey};
 use ateneo_core::auth::login::{self, LoginOutcome, ReauthOutcome};
+use ateneo_core::auth::password::Password;
 use ateneo_core::auth::session::{self, Client};
 use ateneo_core::auth::throttle;
 use hmac::{Hmac, KeyInit, Mac};
@@ -112,7 +113,8 @@ async fn attempt(
         ip,
         user_agent: Some("Navegador de prueba"),
     };
-    login::login(pool, &key(), email, password, client, now)
+    let password = Password::new(password);
+    login::login(pool, &key(), email, &password, client, now)
         .await
         .unwrap()
 }
@@ -677,11 +679,12 @@ async fn reauthentication_replaces_the_token(pool: PgPool) {
         user_agent: None,
     };
 
-    let wrong = login::reauthenticate(&pool, &key(), &old, WRONG, client, at(60))
+    let password = Password::new(PASSWORD);
+    let wrong = login::reauthenticate(&pool, &key(), &old, &Password::new(WRONG), client, at(60))
         .await
         .unwrap();
     assert!(matches!(wrong, ReauthOutcome::Failure), "{wrong:?}");
-    let invalid = login::reauthenticate(&pool, &key(), "no-es-un-token", PASSWORD, client, at(60))
+    let invalid = login::reauthenticate(&pool, &key(), "no-es-un-token", &password, client, at(60))
         .await
         .unwrap();
     assert!(
@@ -689,7 +692,7 @@ async fn reauthentication_replaces_the_token(pool: PgPool) {
         "{invalid:?}"
     );
 
-    let renewed = login::reauthenticate(&pool, &key(), &old, PASSWORD, client, at(120))
+    let renewed = login::reauthenticate(&pool, &key(), &old, &password, client, at(120))
         .await
         .unwrap();
     let ReauthOutcome::Renewed(second) = renewed else {
