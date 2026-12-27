@@ -1,24 +1,17 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::fmt;
-
-use base64ct::{Base64UrlUnpadded, Encoding};
-use sha2::{Digest, Sha256};
-use sqlx::types::Uuid;
 use std::time::Duration;
 
+use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgExecutor, PgPool};
-use zeroize::Zeroizing;
 
+use super::token::{SecretToken, TokenKind};
 use crate::auth::AuthError;
-use crate::auth::keys::REDACTED;
 
 pub const LIFETIME: Duration = Duration::from_mins(5);
 pub const MAX_FAILURES: i16 = 5;
-const TOKEN_BYTES: usize = 32;
-const TOKEN_TEXT_LEN: usize = 43;
 
 const INSERT_SQL: &str = "INSERT INTO login_challenges \
      (token_hash, user_id, network, created_at, expires_at) \
@@ -39,42 +32,13 @@ const DELETE_FOR_USER_SQL: &str = "DELETE FROM login_challenges WHERE user_id = 
 
 const PURGE_SQL: &str = "DELETE FROM login_challenges WHERE expires_at <= $1";
 
-pub struct ChallengeToken(Zeroizing<[u8; TOKEN_BYTES]>);
+pub enum ChallengeKind {}
 
-impl ChallengeToken {
-    pub fn generate() -> Result<Self, getrandom::Error> {
-        let mut bytes = Zeroizing::new([0u8; TOKEN_BYTES]);
-        getrandom::fill(bytes.as_mut_slice())?;
-        Ok(Self(bytes))
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        if text.len() != TOKEN_TEXT_LEN {
-            return None;
-        }
-        let mut bytes = Zeroizing::new([0u8; TOKEN_BYTES]);
-        let decoded = Base64UrlUnpadded::decode(text, bytes.as_mut_slice()).ok()?;
-        if decoded.len() != TOKEN_BYTES {
-            return None;
-        }
-        Some(Self(bytes))
-    }
-
-    pub fn to_text(&self) -> Zeroizing<String> {
-        Zeroizing::new(Base64UrlUnpadded::encode_string(self.0.as_slice()))
-    }
-
-    pub fn hash(&self) -> [u8; 32] {
-        Sha256::digest(self.0.as_slice()).into()
-    }
+impl TokenKind for ChallengeKind {
+    const NAME: &'static str = "ChallengeToken";
 }
 
-impl fmt::Debug for ChallengeToken {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self(_) = self;
-        write!(f, "ChallengeToken({REDACTED})")
-    }
-}
+pub type ChallengeToken = SecretToken<ChallengeKind>;
 
 pub async fn create<'e>(
     executor: impl PgExecutor<'e>,

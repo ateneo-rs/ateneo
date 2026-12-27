@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use std::fmt;
+use std::marker::PhantomData;
 
 use base64ct::{Base64UrlUnpadded, Encoding};
 use sha2::{Digest, Sha256};
@@ -12,13 +13,25 @@ use crate::auth::keys::REDACTED;
 pub const TOKEN_BYTES: usize = 32;
 pub const TOKEN_TEXT_LEN: usize = 43;
 
-pub struct Token(Zeroizing<[u8; TOKEN_BYTES]>);
+pub trait TokenKind {
+    const NAME: &'static str;
+}
 
-impl Token {
+pub enum SessionKind {}
+
+impl TokenKind for SessionKind {
+    const NAME: &'static str = "Token";
+}
+
+pub type Token = SecretToken<SessionKind>;
+
+pub struct SecretToken<K>(Zeroizing<[u8; TOKEN_BYTES]>, PhantomData<K>);
+
+impl<K> SecretToken<K> {
     pub fn generate() -> Result<Self, getrandom::Error> {
         let mut bytes = Zeroizing::new([0u8; TOKEN_BYTES]);
         getrandom::fill(bytes.as_mut_slice())?;
-        Ok(Self(bytes))
+        Ok(Self(bytes, PhantomData))
     }
 
     pub fn parse(text: &str) -> Option<Self> {
@@ -30,7 +43,7 @@ impl Token {
         if decoded.len() != TOKEN_BYTES {
             return None;
         }
-        Some(Self(bytes))
+        Some(Self(bytes, PhantomData))
     }
 
     pub fn to_text(&self) -> Zeroizing<String> {
@@ -42,9 +55,9 @@ impl Token {
     }
 }
 
-impl fmt::Debug for Token {
+impl<K: TokenKind> fmt::Debug for SecretToken<K> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self(_) = self;
-        write!(f, "Token({REDACTED})")
+        let Self(_, _) = self;
+        write!(f, "{}({REDACTED})", K::NAME)
     }
 }
