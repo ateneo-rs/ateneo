@@ -1279,15 +1279,18 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 
 ### Cola
 
-- **Tareas a la vez:** 2, fijo en el código.
+- **Tareas a la vez:** 2, fijo en el código. Cada una corre en su propio hilo, para que una tarea que ocupa el procesador no frene a la otra ni la renovación.
+- **Conexiones:** la cola usa un grupo propio de hasta 3 conexiones a PostgreSQL, aparte de `database.max_connections`: una escucha los avisos y dos hacen lo demás. Con el valor por defecto, Ateneo abre hasta 13.
 - **Intentos:** 5, con esperas de 1, 5, 30 y 120 minutos. Tomar una tarea cuenta como un intento, así que una tarea que tumba el proceso también llega a su límite. Un `panic` cuenta como fallo y no detiene a los demás trabajadores.
 - **Trabajador caído:** el trabajador renueva `locked_at` cada minuto. Tras 5 minutos sin renovarlo, la revisión devuelve la tarea a la cola, o la da por fallida si ya usó todos sus intentos. Un trabajador solo cambia una tarea si `locked_by` sigue siendo suyo y el intento es el mismo; si la perdió, la deja, aunque él mismo la haya vuelto a tomar.
 - **Tareas repetibles:** una tarea puede correr dos veces si el proceso se cae justo al terminar, así que cada una debe poder repetirse sin daño.
-- **Cierre ordenado:** al cerrar, los trabajadores dejan de tomar tareas y esperan hasta 30 segundos a las que están en marcha. Las que no terminan vuelven a la cola sin gastar el intento, porque cerrar Ateneo no es un fallo de la tarea.
+- **Cierre ordenado:** al cerrar, los trabajadores dejan de tomar tareas y esperan hasta 30 segundos a las que están en marcha. Las que no terminan se cancelan y vuelven a la cola sin gastar el intento, porque cerrar Ateneo no es un fallo de la tarea. Si una no responde a la cancelación en 5 segundos, el programa termina igual. Cada consulta de los trabajadores tiene un límite de 5 segundos, para que una base que no responde tampoco impida cerrar.
+- **Tiempo de parada:** en el peor caso, el cierre tarda hasta unos 65 segundos. Quien instale Ateneo debe dar al menos 70 segundos de tiempo de parada; si no, el sistema puede cortar el programa antes de que las tareas vuelvan a la cola. Docker da 10 segundos por defecto, así que hay que subirlo; systemd da 90, que alcanza.
 - **Tareas periódicas:** se programan con `unique_key`, así que nunca hay dos iguales pendientes. Hay dos, una vez al día: borrar las sesiones y los intentos de inicio de sesión de más de 90 días, y borrar las tareas viejas.
 - **Límite de `unique_key`:** mientras una tarea con `unique_key` no termina, otra igual se descarta. Por eso, una tarea que deba repetirse si los datos cambian durante su ejecución no debe usar esa clave.
 - **Conservación:** las completadas se borran a los 7 días y las fallidas a los 90.
-- **Datos sensibles:** `payload` lleva solo identificadores, y `last_error` un código fijo, nunca el texto del error. Ninguno guarda contraseñas, tokens, correos ni IP. `last_error` se conserva aunque un intento posterior termine bien.
+- **Datos sensibles:** `payload` lleva solo identificadores, y `last_error` un código fijo, nunca el texto del error. Si una tarea devuelve algo que parece un texto, se guarda `invalid_error`. Ninguno guarda contraseñas, tokens, correos ni IP. `last_error` se conserva aunque un intento posterior termine bien.
+- **Pendiente del paso 7:** Rust escribe el mensaje de un `panic` en la salida de errores del programa. Ese mensaje no se guarda en `jobs`, pero hay que evitar que llegue a los registros con datos personales.
 
 ### Módulos
 
@@ -1340,7 +1343,7 @@ Los textos salen de la misma fuente que los del paso 3. Aquí van todos los cont
 Ninguna nueva, y ninguna función nueva de las que ya hay:
 
 - `PgListener` de sqlx, para `LISTEN`;
-- `JoinSet` y `watch` de tokio, para los trabajadores y el cierre;
+- `JoinSet`, `Notify`, `oneshot` y `watch` de tokio, para los trabajadores y el cierre;
 - `sha2`, para el `checksum` de las migraciones;
 - `Pin<Box<dyn Future>>` de la biblioteca estándar, para las funciones async de `trait Module`.
 
