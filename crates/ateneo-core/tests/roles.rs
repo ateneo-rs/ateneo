@@ -124,6 +124,26 @@ async fn allowed(pool: &PgPool, token: &str, permission: Permission) -> bool {
     }
 }
 
+#[test]
+fn only_these_permissions_are_sensitive() {
+    let sensitive: Vec<&str> = Permission::ALL
+        .into_iter()
+        .filter(|permission| permission.is_sensitive())
+        .map(Permission::as_str)
+        .collect();
+    assert_eq!(
+        sensitive,
+        [
+            "users.manage",
+            "roles.manage",
+            "security.manage",
+            "settings.manage",
+            "backups.manage",
+            "modules.manage",
+        ]
+    );
+}
+
 #[sqlx::test(migrations = false)]
 async fn the_catalog_matches_the_schema(pool: PgPool) {
     setup(&pool).await;

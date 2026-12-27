@@ -37,12 +37,13 @@ impl Permission {
         Self::ModulesManage,
     ];
 
-    pub const SENSITIVE: [Self; 5] = [
+    pub const SENSITIVE: [Self; 6] = [
         Self::UsersManage,
         Self::RolesManage,
         Self::SecurityManage,
         Self::SettingsManage,
         Self::BackupsManage,
+        Self::ModulesManage,
     ];
 
     pub fn is_sensitive(self) -> bool {

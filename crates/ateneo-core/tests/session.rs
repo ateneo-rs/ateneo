@@ -476,6 +476,13 @@ async fn sensitive_permissions_close_sessions_after_fifteen_minutes(pool: PgPool
 }
 
 #[sqlx::test(migrations = false)]
+async fn managing_modules_closes_sessions_after_fifteen_minutes(pool: PgPool) {
+    let user_id = setup(&pool).await;
+    give_custom_role(&pool, user_id, "modules.manage").await;
+    assert_fifteen_minutes(&pool, user_id).await;
+}
+
+#[sqlx::test(migrations = false)]
 async fn other_roles_keep_thirty_minutes(pool: PgPool) {
     let user_id = setup(&pool).await;
     give_role(&pool, user_id, "depositor").await;

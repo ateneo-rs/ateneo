@@ -875,7 +875,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 
 ### Verificación en dos pasos obligatoria
 
-- **Quién debe tenerla:** el super admin y toda cuenta con alguno de estos permisos: `users.manage`, `roles.manage`, `security.manage`, `settings.manage` o `backups.manage`. Para las demás cuentas es opcional y recomendada.
+- **Quién debe tenerla:** el super admin y toda cuenta con alguno de estos permisos: `users.manage`, `roles.manage`, `security.manage`, `settings.manage`, `backups.manage` o, desde el paso 4, `modules.manage`. Para las demás cuentas es opcional y recomendada.
 - **Días de gracia: 7.** Empiezan a contar cuando la cuenta pasa a necesitarla: al crearse un super admin, al recibir un rol con alguno de esos permisos, cuando un rol que ya tiene recibe uno de ellos, o después de `admin reset`. La fecha queda en `users.mfa_required_since`, que se vuelve a calcular cuando cambian sus roles o los permisos de sus roles.
   - Durante la gracia, la persona entra normalmente y ve el aviso "Activa la verificación en dos pasos. Te quedan N días".
   - Cuando se terminan, la sesión solo permite activarla y salir. Todo lo demás responde "Primero activa la verificación en dos pasos".
@@ -912,7 +912,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
 
   | Cuentas | Sin uso | Máximo | Por qué | Desde |
   |---|---|---|---|---|
-  | Con permisos sensibles: super admin y quienes tengan `users.manage`, `roles.manage`, `security.manage`, `settings.manage` o `backups.manage` (las mismas del 2FA obligatorio) | 15 minutos | 12 horas | Nivel AAL3 de NIST SP 800-63B-4: 15 minutos sin uso y 12 horas como máximo | Commit 6b |
+  | Con permisos sensibles: super admin y quienes tengan `users.manage`, `roles.manage`, `security.manage`, `settings.manage`, `backups.manage` o, desde el paso 4, `modules.manage` (las mismas del 2FA obligatorio) | 15 minutos | 12 horas | Nivel AAL3 de NIST SP 800-63B-4: 15 minutos sin uso y 12 horas como máximo | Commit 6b |
   | Todas las demás | 30 minutos | 12 horas | Rango de OWASP (Session Management Cheat Sheet) para aplicaciones de menor riesgo, de 15 a 30 minutos. NIST AAL2 permite hasta 1 hora | Commit 4 |
 
   El tiempo sin uso se decide en cada comprobación con los roles actuales, así que recibir un rol sensible a mitad de una sesión aplica los 15 minutos desde la siguiente petición. La sesión se cierra al pasar el tiempo sin uso, o a las 12 horas aunque se use. `last_seen_at` se escribe como mucho una vez por minuto, para no escribir en la base en cada visita; por eso la sesión puede cerrarse hasta un minuto antes del tiempo exacto, nunca después.

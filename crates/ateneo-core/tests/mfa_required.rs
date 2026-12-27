@@ -119,6 +119,13 @@ async fn check(pool: &PgPool, user_id: Uuid, now: OffsetDateTime) -> Check {
         .unwrap()
 }
 
+async fn check_modules(pool: &PgPool, user_id: Uuid, now: OffsetDateTime) -> Check {
+    let token = open_session(pool, user_id, now).await;
+    authz::check(pool, &token, Permission::ModulesManage, "test", None, now)
+        .await
+        .unwrap()
+}
+
 fn allowed(check: &Check) -> bool {
     matches!(check, Check::Allowed(_))
 }
@@ -242,6 +249,46 @@ async fn a_second_sensitive_role_keeps_the_date(pool: PgPool) {
         .unwrap();
     assert_eq!(outcome, RoleOutcome::Done(()));
     assert_eq!(since(&pool, carla).await, Some(at(0)));
+}
+
+#[sqlx::test(migrations = false)]
+async fn managing_modules_requires_two_step_verification(pool: PgPool) {
+    setup(&pool).await;
+    let ana = super_admin(&pool).await;
+    let ana_token = open_session(&pool, ana, at(0)).await;
+    let carla = person(&pool, "Carla Ruiz").await;
+    let modules = custom(&pool, "Módulos", &[Permission::ModulesManage]).await;
+    let outcome = roles::assign(&pool, &ana_token, carla, modules, None, at(0))
+        .await
+        .unwrap();
+    assert_eq!(outcome, RoleOutcome::Done(()));
+    assert_eq!(since(&pool, carla).await, Some(at(0)));
+
+    assert!(allowed(&check_modules(&pool, carla, at(7 * DAY - 1)).await));
+    assert_eq!(
+        check_modules(&pool, carla, at(7 * DAY)).await,
+        Check::TwoFactorRequired
+    );
+    enable(&pool, carla, at(7 * DAY)).await;
+    assert!(allowed(&check_modules(&pool, carla, at(7 * DAY)).await));
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_account_that_already_managed_modules_gets_the_full_grace(pool: PgPool) {
+    setup(&pool).await;
+    let carla = person(&pool, "Carla Ruiz").await;
+    let modules = custom(&pool, "Módulos", &[Permission::ModulesManage]).await;
+    give(&pool, carla, modules).await;
+    assert_eq!(since(&pool, carla).await, None);
+
+    assert!(allowed(&check_modules(&pool, carla, at(30 * DAY)).await));
+    assert_eq!(since(&pool, carla).await, Some(at(30 * DAY)));
+    assert_eq!(
+        state(&pool, carla, at(30 * DAY)).await,
+        State::Grace {
+            days_left: GRACE_DAYS
+        }
+    );
 }
 
 #[sqlx::test(migrations = false)]
