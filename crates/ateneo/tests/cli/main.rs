@@ -12,8 +12,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use ateneo_core::auth::admin::{NewAdmin, Outcome};
+use ateneo_core::auth::password::Password;
 use serde_json::json;
 use sqlx::PgPool;
+use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 
 const ATENEO_VARS: &[&str] = &[
@@ -115,6 +118,25 @@ async fn site_installed(pool: &PgPool, name: &str) -> PathBuf {
         .await
         .unwrap();
     path
+}
+
+async fn super_admin(pool: &PgPool, display_name: &str, email: &str) -> Uuid {
+    let new = NewAdmin {
+        display_name,
+        email,
+        password: &Password::new(ADMIN_PASSWORD),
+    };
+    let account = ateneo_core::auth::admin::prepare(&new, "viejo.edu.ec")
+        .await
+        .unwrap()
+        .unwrap();
+    match ateneo_core::auth::admin::create_super_admin(pool, &account, OffsetDateTime::now_utc())
+        .await
+        .unwrap()
+    {
+        Outcome::Created { user_id, .. } => user_id,
+        other => panic!("expected a new account, got {other:?}"),
+    }
 }
 
 fn config_without_server(name: &str) -> PathBuf {

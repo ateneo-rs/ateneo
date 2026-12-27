@@ -6,7 +6,6 @@ use std::net::IpAddr;
 use std::path::Path;
 use std::process::Output;
 
-use ateneo_core::auth::admin;
 use ateneo_core::auth::hashing::{self, Verification};
 use ateneo_core::auth::keys::{EncryptionKey, LoginEmailKey};
 use ateneo_core::auth::login::{self, LoginOutcome};
@@ -19,7 +18,7 @@ use sqlx::types::time::OffsetDateTime;
 
 use crate::{
     ADMIN_PASSWORD, ateneo, ateneo_with, config_without_server, installed, secret_file, shown,
-    site_installed, stderr, stdout, temp_path,
+    site_installed, stderr, stdout, super_admin, temp_path,
 };
 
 fn admin_create(config: &Path, email: &str, file: &Path) -> Output {
@@ -51,22 +50,6 @@ fn admin_reset(config: &Path, args: &[&str], file: &Path) -> Output {
         &all,
         &[("ATENEO_ADMIN_PASSWORD_FILE", file.to_str().unwrap())],
     )
-}
-
-async fn super_admin(pool: &PgPool, email: &str) -> Uuid {
-    let new = admin::NewAdmin {
-        display_name: "Ana Pérez",
-        email,
-        password: &Password::new(ADMIN_PASSWORD),
-    };
-    let account = admin::prepare(&new, "viejo.edu.ec").await.unwrap().unwrap();
-    match admin::create_super_admin(pool, &account, OffsetDateTime::now_utc())
-        .await
-        .unwrap()
-    {
-        admin::Outcome::Created { user_id, .. } => user_id,
-        other => panic!("expected a new account, got {other:?}"),
-    }
 }
 
 async fn log_in(pool: &PgPool, key: &LoginEmailKey, email: &str, password: &str) -> LoginOutcome {
@@ -429,13 +412,13 @@ async fn admin_reset_without_an_install_changes_nothing(pool: PgPool) {
 async fn admin_reset_only_touches_active_super_admins(pool: PgPool) {
     let path = site_installed(&pool, "admin-reset-refused").await;
     let secret = secret_file("admin-reset-refused-password", NEW_PASSWORD.as_bytes());
-    let demoted = super_admin(&pool, "otra@demo.edu.ec").await;
+    let demoted = super_admin(&pool, "Ana Pérez", "otra@demo.edu.ec").await;
     sqlx::query("DELETE FROM role_assignments WHERE user_id = $1")
         .bind(demoted)
         .execute(&pool)
         .await
         .unwrap();
-    let disabled = super_admin(&pool, "baja@demo.edu.ec").await;
+    let disabled = super_admin(&pool, "Ana Pérez", "baja@demo.edu.ec").await;
     sqlx::query("UPDATE users SET status = 'disabled', disabled_at = now() WHERE id = $1")
         .bind(disabled)
         .execute(&pool)
@@ -470,7 +453,7 @@ async fn admin_reset_only_touches_active_super_admins(pool: PgPool) {
 #[sqlx::test(migrations = false)]
 async fn admin_reset_rejects_a_weak_password_and_changes_nothing(pool: PgPool) {
     let path = site_installed(&pool, "admin-reset-weak").await;
-    let user_id = super_admin(&pool, "admin@demo.edu.ec").await;
+    let user_id = super_admin(&pool, "Ana Pérez", "admin@demo.edu.ec").await;
 
     for (name, password, reason) in [
         ("short", "corta", "Debe tener al menos 15 caracteres."),
@@ -509,7 +492,7 @@ async fn admin_reset_with_the_key_clears_two_factor_sessions_and_failures(pool: 
         .unwrap()
         .login_email_key();
     let before = fs::read(&path).unwrap();
-    let user_id = super_admin(&pool, "admin@demo.edu.ec").await;
+    let user_id = super_admin(&pool, "Ana Pérez", "admin@demo.edu.ec").await;
     with_session_two_factor_and_failures(&pool, &key, user_id, "admin@demo.edu.ec").await;
     assert_eq!(failed_attempts(&pool).await, 2);
     let secret = secret_file(
@@ -573,7 +556,7 @@ async fn admin_reset_with_the_key_clears_two_factor_sessions_and_failures(pool: 
 async fn admin_reset_without_a_key_keeps_the_failures_and_writes_no_key(pool: PgPool) {
     let path = site_installed(&pool, "admin-reset-no-key").await;
     let before = fs::read(&path).unwrap();
-    let user_id = super_admin(&pool, "admin@demo.edu.ec").await;
+    let user_id = super_admin(&pool, "Ana Pérez", "admin@demo.edu.ec").await;
     let elsewhere = EncryptionKey::new(1, [7u8; 32]).login_email_key();
     with_session_two_factor_and_failures(&pool, &elsewhere, user_id, "admin@demo.edu.ec").await;
     let secret = secret_file("admin-reset-no-key-password", NEW_PASSWORD.as_bytes());

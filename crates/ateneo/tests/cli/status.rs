@@ -5,15 +5,12 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use ateneo_core::auth::admin;
-use ateneo_core::auth::password::Password;
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
-use sqlx::types::time::OffsetDateTime;
 
 use crate::{
-    ADMIN_PASSWORD, ateneo, installed, installed_with_pending_utc, site_installed, stderr, stdout,
+    ateneo, installed, installed_with_pending_utc, site_installed, stderr, stdout, super_admin,
     temp_path,
 };
 
@@ -44,22 +41,6 @@ async fn status_shows_connection_and_migrations(pool: PgPool) {
     );
     assert!(!text.contains(":ateneo@"));
     fs::remove_file(&path).unwrap();
-}
-
-async fn super_admin(pool: &PgPool, display_name: &str, email: &str) -> Uuid {
-    let new = admin::NewAdmin {
-        display_name,
-        email,
-        password: &Password::new(ADMIN_PASSWORD),
-    };
-    let account = admin::prepare(&new, "viejo.edu.ec").await.unwrap().unwrap();
-    match admin::create_super_admin(pool, &account, OffsetDateTime::now_utc())
-        .await
-        .unwrap()
-    {
-        admin::Outcome::Created { user_id, .. } => user_id,
-        other => panic!("expected a new account, got {other:?}"),
-    }
 }
 
 async fn run_sql(pool: &PgPool, sql: &'static str, user_id: Uuid) {
