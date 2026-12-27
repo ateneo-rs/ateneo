@@ -6,8 +6,8 @@ use aes_gcm::aead::{Aead, KeyInit, Payload};
 use sqlx::types::Uuid;
 use zeroize::Zeroizing;
 
-use super::keys::EncryptionKey;
 use super::totp::TotpSeed;
+use crate::auth::keys::EncryptionKey;
 
 pub const NONCE_BYTES: usize = 12;
 

@@ -12,8 +12,8 @@ use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgExecutor, PgPool};
 use zeroize::Zeroizing;
 
-use super::AuthError;
-use super::keys::REDACTED;
+use crate::auth::AuthError;
+use crate::auth::keys::REDACTED;
 
 pub const LIFETIME: Duration = Duration::from_mins(5);
 pub const MAX_FAILURES: i16 = 5;

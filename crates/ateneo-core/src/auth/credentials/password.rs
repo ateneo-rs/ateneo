@@ -5,7 +5,7 @@ use std::fmt;
 
 use zeroize::Zeroizing;
 
-use super::keys::REDACTED;
+use crate::auth::keys::REDACTED;
 
 pub struct Password(Zeroizing<String>);
 

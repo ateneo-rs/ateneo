@@ -7,7 +7,7 @@ use base64ct::{Base64UrlUnpadded, Encoding};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
-use super::keys::REDACTED;
+use crate::auth::keys::REDACTED;
 
 pub const TOKEN_BYTES: usize = 32;
 pub const TOKEN_TEXT_LEN: usize = 43;

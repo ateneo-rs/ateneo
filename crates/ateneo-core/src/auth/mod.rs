@@ -1,26 +1,17 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+mod access;
 pub mod admin;
-pub mod authz;
-pub mod challenge;
-pub mod common;
-pub mod context;
-pub mod hashing;
+mod credentials;
 pub mod keys;
-pub mod login;
-pub mod mfa;
-pub mod password;
-pub mod permission;
-pub mod policy;
-pub mod recovery;
-pub mod roles;
-pub mod seal;
-pub mod session;
-pub mod throttle;
-pub mod token;
-pub mod totp;
-pub mod two_factor;
+mod second_factor;
+mod sign_in;
+
+pub use access::{authz, mfa, permission, roles};
+pub use credentials::{common, context, hashing, password, policy};
+pub use second_factor::{recovery, seal, totp, two_factor};
+pub use sign_in::{challenge, login, session, throttle, token};
 
 use hashing::HashError;
 use seal::SealError;

@@ -9,18 +9,18 @@ use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgConnection, PgExecutor, PgPool, Postgres, Transaction};
 
-use super::AuthError;
 use super::challenge::{self, ChallengeToken};
-use super::hashing::{self, Verification};
-use super::keys::{EncryptionKey, LoginEmailKey, normalize_email};
-use super::password::Password;
-use super::policy;
-use super::recovery::{self, RecoveryCode};
-use super::seal::{self, SealError, SealedSeed};
 use super::session::{self, Client, NewSession};
 use super::throttle::{self, Scope};
-use super::totp;
 use crate::audit::{self, Actor, Entry};
+use crate::auth::AuthError;
+use crate::auth::hashing::{self, Verification};
+use crate::auth::keys::{EncryptionKey, LoginEmailKey, normalize_email};
+use crate::auth::password::Password;
+use crate::auth::policy;
+use crate::auth::recovery::{self, RecoveryCode};
+use crate::auth::seal::{self, SealError, SealedSeed};
+use crate::auth::totp;
 
 pub const FACTOR_PASSWORD: &str = "password";
 pub const LOGIN_LOCK_NAMESPACE: i32 = 0x4154_4c47;

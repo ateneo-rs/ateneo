@@ -10,7 +10,7 @@ use sha2::Sha256;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
-use super::keys::REDACTED;
+use crate::auth::keys::REDACTED;
 
 pub const SEED_BYTES: usize = 20;
 pub const STEP_SECONDS: u64 = 30;

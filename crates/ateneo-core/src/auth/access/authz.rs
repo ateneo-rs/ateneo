@@ -9,11 +9,11 @@ use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgConnection, PgExecutor, PgPool};
 
-use super::AuthError;
 use super::mfa;
 use super::permission::Permission;
-use super::session;
 use crate::audit::{self, Actor, Entry};
+use crate::auth::AuthError;
+use crate::auth::session;
 
 pub const SUPER_ADMIN_ROLE: &str = "super_admin";
 

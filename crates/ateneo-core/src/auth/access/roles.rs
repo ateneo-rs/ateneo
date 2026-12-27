@@ -9,13 +9,13 @@ use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 
-use super::AuthError;
 use super::authz::{self, DenyReason, Principal, SUPER_ADMIN_ROLE};
-use super::challenge;
 use super::mfa;
 use super::permission::Permission;
-use super::session::{self, RevokeReason};
 use crate::audit::{self, Actor, Entry};
+use crate::auth::AuthError;
+use crate::auth::challenge;
+use crate::auth::session::{self, RevokeReason};
 
 pub const ROLES_LOCK_NAMESPACE: i32 = 0x4154_524c;
 pub const NAME_MAX_CHARS: usize = 100;

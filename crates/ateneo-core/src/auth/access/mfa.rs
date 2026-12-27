@@ -5,9 +5,9 @@ use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgConnection, PgExecutor};
 
-use super::AuthError;
 use super::authz::{Principal, SUPER_ADMIN_ROLE};
 use super::permission::Permission;
+use crate::auth::AuthError;
 
 pub const GRACE_DAYS: u32 = 7;
 

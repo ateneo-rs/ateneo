@@ -10,11 +10,11 @@ use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgExecutor, PgPool, Postgres, Transaction};
 use subtle::ConstantTimeEq;
 
-use super::AuthError;
 use super::challenge;
-use super::mfa;
 use super::token::Token;
 use crate::audit::{self, Actor, Entry};
+use crate::auth::AuthError;
+use crate::auth::mfa;
 
 pub const IDLE_TIMEOUT: Duration = Duration::from_mins(30);
 pub const SENSITIVE_IDLE_TIMEOUT: Duration = Duration::from_mins(15);

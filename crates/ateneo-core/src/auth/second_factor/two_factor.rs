@@ -9,16 +9,16 @@ use sqlx::types::Uuid;
 use sqlx::types::time::OffsetDateTime;
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::AuthError;
-use super::challenge;
-use super::hashing;
-use super::keys::EncryptionKey;
-use super::login::{self, CodeCheck};
 use super::recovery::RecoveryCode;
 use super::seal::{self, SealError, SealedSeed};
-use super::session::{self, Session};
 use super::totp::{self, TotpSeed};
 use crate::audit::{self, Actor, Entry};
+use crate::auth::AuthError;
+use crate::auth::challenge;
+use crate::auth::hashing;
+use crate::auth::keys::EncryptionKey;
+use crate::auth::login::{self, CodeCheck};
+use crate::auth::session::{self, Session};
 
 const STATE_SQL: &str = "SELECT confirmed_at IS NOT NULL FROM user_totp WHERE user_id = $1";
 

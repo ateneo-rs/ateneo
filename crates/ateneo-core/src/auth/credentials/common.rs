@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use zeroize::Zeroizing;
 
-const LIST: &str = include_str!("../../data/common-passwords.txt");
+const LIST: &str = include_str!("../../../data/common-passwords.txt");
 
 static PASSWORDS: LazyLock<HashSet<&'static str>> =
     LazyLock::new(|| LIST.lines().filter(|line| !line.is_empty()).collect());

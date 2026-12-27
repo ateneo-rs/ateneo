@@ -5,7 +5,7 @@ use std::fmt::{self, Write};
 
 use zeroize::Zeroizing;
 
-use super::keys::REDACTED;
+use crate::auth::keys::REDACTED;
 
 pub const CODE_COUNT: u8 = 10;
 pub const DIGIT_COUNT: usize = 8;
