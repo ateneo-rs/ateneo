@@ -1281,12 +1281,13 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 
 - **Tareas a la vez:** 2, fijo en el código.
 - **Intentos:** 5, con esperas de 1, 5, 30 y 120 minutos. Tomar una tarea cuenta como un intento, así que una tarea que tumba el proceso también llega a su límite. Un `panic` cuenta como fallo y no detiene a los demás trabajadores.
-- **Trabajador caído:** el trabajador renueva `locked_at` cada minuto. Tras 5 minutos sin renovarlo, la revisión devuelve la tarea a la cola, o la da por fallida si ya usó todos sus intentos. Un trabajador solo cambia una tarea si `locked_by` sigue siendo suyo; si la perdió, la deja.
+- **Trabajador caído:** el trabajador renueva `locked_at` cada minuto. Tras 5 minutos sin renovarlo, la revisión devuelve la tarea a la cola, o la da por fallida si ya usó todos sus intentos. Un trabajador solo cambia una tarea si `locked_by` sigue siendo suyo y el intento es el mismo; si la perdió, la deja, aunque él mismo la haya vuelto a tomar.
 - **Tareas repetibles:** una tarea puede correr dos veces si el proceso se cae justo al terminar, así que cada una debe poder repetirse sin daño.
-- **Cierre ordenado:** al cerrar, los trabajadores dejan de tomar tareas y esperan hasta 30 segundos a las que están en marcha. Las que no terminan vuelven a la cola.
+- **Cierre ordenado:** al cerrar, los trabajadores dejan de tomar tareas y esperan hasta 30 segundos a las que están en marcha. Las que no terminan vuelven a la cola sin gastar el intento, porque cerrar Ateneo no es un fallo de la tarea.
 - **Tareas periódicas:** se programan con `unique_key`, así que nunca hay dos iguales pendientes. Hay dos, una vez al día: borrar las sesiones y los intentos de inicio de sesión de más de 90 días, y borrar las tareas viejas.
+- **Límite de `unique_key`:** mientras una tarea con `unique_key` no termina, otra igual se descarta. Por eso, una tarea que deba repetirse si los datos cambian durante su ejecución no debe usar esa clave.
 - **Conservación:** las completadas se borran a los 7 días y las fallidas a los 90.
-- **Datos sensibles:** `payload` lleva solo identificadores, y `last_error` un código fijo, nunca el texto del error. Ninguno guarda contraseñas, tokens, correos ni IP.
+- **Datos sensibles:** `payload` lleva solo identificadores, y `last_error` un código fijo, nunca el texto del error. Ninguno guarda contraseñas, tokens, correos ni IP. `last_error` se conserva aunque un intento posterior termine bien.
 
 ### Módulos
 
