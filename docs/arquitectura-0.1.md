@@ -113,14 +113,19 @@ Clave primaria: `(file_id, page, source)`.
 | `payload` | JSONB | Datos de la tarea |
 | `run_at` | fecha y hora | Desde cuándo puede ejecutarse |
 | `attempts` | entero | Intentos hechos |
+| `max_attempts` | entero | Límite de intentos; 5 si la tarea no dice otro |
 | `progress` | entero 0–100 | Lo que muestra la cola en el panel |
-| `locked_at` | fecha y hora o nulo | Cuándo la tomó un trabajador |
+| `locked_at` | fecha y hora o nulo | Cuándo la tomó un trabajador, o cuándo avisó por última vez que sigue con ella |
+| `locked_by` | identificador o nulo | Qué trabajador la tiene |
+| `unique_key` | texto o nulo | Evita repetir una tarea que todavía no termina |
+| `finished_at` | fecha y hora o nulo | Cuándo terminó, bien o mal |
 
-También lleva `status`, `last_error` y `created_at`, necesarios para la pantalla de la cola.
+También lleva `status` (`queued`, `running`, `done` o `failed`), `last_error` y `created_at`, necesarios para la pantalla de la cola.
 
-- Los trabajadores toman tareas con `SELECT … WHERE run_at <= now() AND locked_at IS NULL … FOR UPDATE SKIP LOCKED`.
-- Al insertar una tarea se hace `pg_notify('ateneo_jobs', …)`; los trabajadores esperan con `LISTEN ateneo_jobs`. Una revisión cada 30 segundos atiende las tareas con `run_at` futuro y recupera las que quedaron bloqueadas por un trabajador caído (`locked_at` muy antiguo).
-- Una tarea que falla vuelve a la cola con espera creciente hasta su límite de intentos.
+- Los trabajadores toman tareas con `SELECT … WHERE run_at <= now() AND locked_at IS NULL … FOR UPDATE SKIP LOCKED`, solo de los tipos que saben ejecutar.
+- Al insertar una tarea se hace `pg_notify('ateneo_jobs', …)`; los trabajadores esperan con `LISTEN ateneo_jobs`. Una revisión cada 30 segundos atiende las tareas con `run_at` futuro y recupera las que quedaron bloqueadas por un trabajador caído (`locked_at` de hace más de 5 minutos).
+- Una tarea que falla vuelve a la cola con espera creciente hasta su límite de intentos: 1, 5, 30 y 120 minutos.
+- Las reglas completas están en "Módulos y cola (paso 4)".
 
 ### `module_migrations`
 
@@ -132,16 +137,33 @@ También lleva `status`, `last_error` y `created_at`, necesarios para la pantall
 | `checksum` | SHA-256 del SQL |
 | `applied_at` | Fecha de aplicación |
 
+### `modules`
+
+| Columna | Detalle |
+|---|---|
+| `module_id` | Id del módulo |
+| `enabled` | Si está activado |
+| `changed_at` | Fecha del último cambio |
+| `changed_by` | Quién lo cambió; vacío si lo guardó Ateneo |
+
+Desde que un módulo tiene fila, solo vale lo guardado. La fila se crea así:
+
+- **Instalación nueva:** `ateneo init` guarda cada módulo con el estado que declara.
+- **Instalación que ya existe:** un módulo que llega con una actualización se guarda apagado al arrancar, aunque declare que viene encendido.
+
+Así una actualización nunca enciende nada sin que alguien lo decida: ni un módulo nuevo, por ejemplo el OCR, que usa mucho procesador, ni uno que cambia lo que declara. Tampoco apaga uno que ya estaba en uso.
+
 ## Migraciones
 
 - **Centrales:** en `crates/ateneo-core/migrations/`, aplicadas con `sqlx::migrate!` al arrancar y en `ateneo init`.
-- **De cada módulo:** `Module::migrations` devuelve una lista fija; el SQL de cada una se carga con `include_str!`. Se aplican en orden, cada una en su transacción, y se registran en `module_migrations`.
+- **De cada módulo:** `Module::migrations` devuelve una lista fija; el SQL de cada una se carga con `include_str!`. Se aplican en orden, cada una en su transacción, y se registran en `module_migrations`. Se aplican al activar el módulo y, si ya está activado, al arrancar.
 - **Solo tablas `mod_<id>_*`:** antes de confirmar la transacción, Ateneo revisa en `pg_catalog` los objetos creados; si alguno no empieza con `mod_<id>_`, deshace la migración y el módulo no se activa.
 - Si el `checksum` de una migración ya aplicada cambia, el arranque se detiene con un error claro.
 
 ## Módulos y salud
 
-- `trait Module` con `id`, `info`, `depends_on`, `settings_schema`, `migrations`, `routes`, `admin_menu`, `on_event` y `health`.
+- `trait Module` con `id`, `info`, `depends_on`, `settings_schema`, `migrations` y `health` desde el paso 4. `on_event` llega en el paso 6, con los primeros eventos, y `routes` y `admin_menu` en el paso 7, con Axum y el panel.
+- `info` declara el nombre, la explicación que se muestra junto al interruptor, las conexiones externas y si el módulo viene encendido por defecto.
 - Cada área de `ateneo-core` que lo necesita (db, storage, search, jobs, backup) expone su propia revisión de salud, y `module` reúne todas con las de los módulos activos en un único informe.
 - `ateneo status` y el Inicio del panel usan ese mismo informe: base de datos, disco, índice, cola de tareas, último respaldo y módulos.
 
@@ -457,7 +479,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
 | Paso | Capítulos ASVS 5.0 | Controles |
 |---|---|---|
 | 3 `auth` | V6 Autenticación, V7 Sesiones, V8 Autorización, V11 Criptografía, V16 Registro | Argon2id y mínimo de 15 caracteres, lista de contraseñas prohibidas, TOTP con 10 códigos de respaldo, bloqueo por intentos fallidos, sesiones que caducan e invalidación al salir, roles permiso por permiso, auditoría de inicios de sesión. Lista completa en "Autenticación (paso 3)" |
-| 4 `module` y `jobs` | V8, V13 Configuración, V16 | Todo módulo apagado por defecto, permiso para activarlo, sin datos sensibles en la cola ni en los registros |
+| 4 `module` y `jobs` | V8, V13 Configuración, V16 | Módulos apagados por defecto, salvo Estadísticas y OCR, que vienen encendidos (ver "Valores por defecto" en `docs/planificacion.md`); cada módulo declara si viene encendido. Permiso para activarlo, sin datos sensibles en la cola ni en los registros. Lista completa en "Módulos y cola (paso 4)" |
 | 5 `storage` y `text` | V5 Manejo de archivos, V14 Protección de datos, V1 Codificación y saneamiento | **5.1.1** (L2): documentar por cada punto de subida los tipos y extensiones permitidos y el tamaño máximo, también descomprimido. · **5.2.1** (L1): tamaño máximo, rechazado al recibir y sin guardar el archivo completo. · **5.2.2** (L1, y en L2 para todos los archivos): tipo real por el contenido (bytes mágicos y validación del PDF), no solo por la extensión. · **5.2.3** (L2): en archivos comprimidos, tamaño descomprimido y número de archivos revisados antes de descomprimir. · **5.3.1** (L1): nunca se ejecuta nada subido; los archivos quedan fuera de cualquier carpeta que se sirva o ejecute como código. · **5.3.2** (L1): nombres y rutas internos generados por Ateneo; el nombre original es solo un metadato; nunca se arma una ruta con datos del usuario, ni con `../` ni con rutas absolutas. · **V14**: un archivo embargado o privado no se puede leer por su ruta interna. · **V1**: el texto extraído de los PDF se trata como no confiable al indexarlo y al mostrarlo. · **Decisión pendiente, 5.4.3** (L2, antivirus antes de servir archivos de origen no confiable): solo con un escáner local que no envíe archivos a terceros (por ejemplo ClamAV); se decide en este paso si es una excepción activada por defecto, como el OCR, o si viene desactivado y queda como "no cumple por defecto" en S5 |
 | 6 `items` y `ark` | V2 Validación, V8 | Validación de metadatos y ARK, acceso a cada obra comprobado en el servidor (sin IDOR) |
 | 7 API y panel | V3 Frontend web, V4 API, V5 (5.4.1 y 5.4.2), V7, V8, V12 Comunicaciones, V13 | CSP y cabeceras, cookies `Secure`, `HttpOnly` y `SameSite`, CSRF, límites de la API, TLS; en las descargas, nombre puesto por Ateneo en `Content-Disposition` y codificado según RFC 6266 |
@@ -904,7 +926,7 @@ Los comandos usan los modos de "Consola en distintos entornos": completo, sencil
   - al cambiar la contraseña o la verificación en dos pasos se ofrece cerrar las demás;
   - `admin reset` las cierra todas;
   - quien tiene `security.manage` puede cerrar las sesiones de una persona o de todas (paso 7).
-- **Borrado:** las sesiones cerradas o vencidas se borran a los 90 días, igual que `login_attempts`, porque guardan la IP y el navegador. Los 90 días cuentan desde que la sesión dejó de servir: el primero entre `revoked_at`, `expires_at` y `last_seen_at` más el tiempo sin uso (30 minutos, tomado de la misma constante del código). Hasta el paso 4 las borra el inicio de sesión al crear una sesión nueva; desde el paso 4, una tarea periódica de la cola.
+- **Borrado:** las sesiones cerradas o vencidas se borran a los 90 días, igual que `login_attempts`, porque guardan la IP y el navegador. Los 90 días cuentan desde que la sesión dejó de servir: el primero entre `revoked_at`, `expires_at` y `last_seen_at` más el tiempo sin uso (30 minutos, tomado de la misma constante del código). Hasta el paso 7 las borra el inicio de sesión al crear una sesión nueva. El paso 4 agrega una tarea periódica de la cola que hace lo mismo, y queda sola desde el paso 7, cuando hay un servidor que la ejecuta.
 
 ### Roles y permisos
 
@@ -1246,6 +1268,95 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
    - 8b. `feat(cli): add admin reset`
 9. `feat(status): show super admins and two-step verification`
 10. `docs(architecture): mark step 3 as done`, después del CI en verde.
+
+## Módulos y cola (paso 4)
+
+Plan aprobado el 27 de diciembre de 2026.
+
+### Alcance del paso 4
+
+Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) ni módulos reales (el primero es `ateneo-mod-ai`, en el paso 12). Este paso construye `jobs/` y `module/` en `ateneo-core`, con pruebas que usan trabajadores y módulos de ejemplo. Lo único visible es la cola y los módulos en `ateneo status`.
+
+### Cola
+
+- **Tareas a la vez:** 2, fijo en el código.
+- **Intentos:** 5, con esperas de 1, 5, 30 y 120 minutos. Tomar una tarea cuenta como un intento, así que una tarea que tumba el proceso también llega a su límite. Un `panic` cuenta como fallo y no detiene a los demás trabajadores.
+- **Trabajador caído:** el trabajador renueva `locked_at` cada minuto. Tras 5 minutos sin renovarlo, la revisión devuelve la tarea a la cola, o la da por fallida si ya usó todos sus intentos. Un trabajador solo cambia una tarea si `locked_by` sigue siendo suyo; si la perdió, la deja.
+- **Tareas repetibles:** una tarea puede correr dos veces si el proceso se cae justo al terminar, así que cada una debe poder repetirse sin daño.
+- **Cierre ordenado:** al cerrar, los trabajadores dejan de tomar tareas y esperan hasta 30 segundos a las que están en marcha. Las que no terminan vuelven a la cola.
+- **Tareas periódicas:** se programan con `unique_key`, así que nunca hay dos iguales pendientes. Hay dos, una vez al día: borrar las sesiones y los intentos de inicio de sesión de más de 90 días, y borrar las tareas viejas.
+- **Conservación:** las completadas se borran a los 7 días y las fallidas a los 90.
+- **Datos sensibles:** `payload` lleva solo identificadores, y `last_error` un código fijo, nunca el texto del error. Ninguno guarda contraseñas, tokens, correos ni IP.
+
+### Módulos
+
+- **Id:** solo letras minúsculas, hasta 20. Sin guion bajo, para que `mod_<id>_` nunca se confunda con el de otro módulo.
+- **Registro:** una lista fija en el binario. Se rechaza al arrancar si hay ids repetidos o no válidos, si falta una dependencia o si hay un ciclo.
+- **Encendido por defecto:** cada módulo lo declara en `info`, y solo cuenta en una instalación nueva. En una que ya existe, todo módulo que llega con una actualización entra apagado, para que actualizar nunca encienda nada, por ejemplo el OCR, que usa mucho procesador (ver `modules`). Vienen encendidos solo Estadísticas y OCR. El registro rechaza un módulo encendido por defecto que se conecte afuera o que dependa de uno apagado por defecto.
+- **Activar:** pide `modules.manage`. Si falta activar una dependencia, no se activa y dice cuál. Si el módulo se conecta afuera, el núcleo exige la confirmación, no solo el panel.
+- **Desactivar:** pide `modules.manage`. Si otro módulo activo lo necesita, no se desactiva y dice cuáles lo usan. Sus tablas y datos se quedan, y sus tareas esperan sin ejecutarse.
+- **`modules.manage` es un permiso sensible:** activar un módulo puede abrir conexiones externas. Quien lo tenga necesita la verificación en dos pasos, con los mismos 7 días de gracia, y su sesión se cierra a los 15 minutos sin uso.
+- **Límite de la revisión `mod_<id>_`:** detecta objetos con otro nombre, pero no que una migración cambie datos de una tabla central. Protege de errores, no de un módulo malicioso; se acepta porque los módulos vienen dentro del programa.
+
+### Registro de auditoría
+
+- `module.enable` y `module.disable`, con el id del módulo y, si se conecta afuera, que se confirmó.
+- `authz.denied` cuando falta `modules.manage`.
+- Las tareas no van a `audit_log`: su resultado queda en `jobs`.
+
+### Controles ASVS 5.0.0 del paso 4
+
+Los textos salen de la misma fuente que los del paso 3. Aquí van todos los controles de nivel 1 y 2 de V13, y los de V8 y V16 que este paso amplía; los demás siguen como en "Controles ASVS 5.0.0". La columna "Meta" es lo que se busca: al cerrar el paso se cambia por el estado real, con la prueba o el archivo que lo demuestra.
+
+| N.º | Nv | Meta | Cómo |
+|---|---|---|---|
+| 8.1.1 | 1 | Cumple | Reglas de activar y desactivar en "Módulos" |
+| 8.2.1 | 1 | Cumple | Activar y desactivar comprueban `modules.manage` |
+| 8.3.1 | 1 | Cumple | El permiso, las dependencias y la confirmación se comprueban en el núcleo |
+| 13.1.1 | 2 | Cumple | El núcleo solo se conecta a PostgreSQL; cada módulo declara sus conexiones en `info` |
+| 13.2.1 | 2 | Pendiente S5 | PostgreSQL pide autenticación, pero la contraseña de `ateneo.toml` es fija |
+| 13.2.2 | 2 | Pendiente S5 | Explicar en el manual una cuenta de PostgreSQL propia y sin superusuario |
+| 13.2.3 | 2 | Cumple | Comprobar que Ateneo no trae ni propone una contraseña de la base |
+| 13.2.4 | 2 | Cumple | Las conexiones declaradas en `info` son la lista permitida; se vuelve a marcar con el primer módulo que se conecte afuera |
+| 13.2.5 | 2 | Paso 7 | Llega con el servidor web |
+| 13.3.1 | 2 | Pendiente S5 | Los secretos están en `ateneo.toml`, fuera del código y con permisos restringidos, sin un gestor de secretos |
+| 13.3.2 | 2 | Cumple | Permisos de `ateneo.toml` (paso A6); los módulos no reciben la clave de cifrado |
+| 13.4.1 | 1 | Paso D | Los paquetes no llevan `.git` |
+| 13.4.2 | 2 | Paso 7 | Llega con el servidor web |
+| 13.4.3 | 2 | Paso 7 | Llega con el servidor web |
+| 13.4.4 | 2 | Paso 7 | Llega con el servidor web |
+| 13.4.5 | 2 | Paso 7 | `/health` sin detalles, en "Quién lo ve" |
+| 16.1.1 | 2 | Cumple | "Registro de auditoría" y "Conservación" |
+| 16.2.5 | 2 | Cumple | `payload` solo con identificadores y `last_error` con códigos fijos |
+| 16.3.2 | 2 | Cumple | `authz.denied` |
+| 16.3.3 | 2 | Cumple | `module.enable` y `module.disable` |
+| 16.3.4 | 2 | Cumple | Cada fallo de una tarea queda en `jobs`, también un `panic` |
+| 16.5.2 | 2 | Cumple | Si la base se corta, los trabajadores esperan y vuelven a conectarse |
+| 16.5.3 | 2 | Cumple | Si falla una migración o la comprobación del permiso, el módulo no se activa |
+
+### Dependencias del paso 4
+
+Ninguna nueva, y ninguna función nueva de las que ya hay:
+
+- `PgListener` de sqlx, para `LISTEN`;
+- `JoinSet` y `watch` de tokio, para los trabajadores y el cierre;
+- `sha2`, para el `checksum` de las migraciones;
+- `Pin<Box<dyn Future>>` de la biblioteca estándar, para las funciones async de `trait Module`.
+
+tracing queda para el paso 7, cuando haya un proceso que escriba registros.
+
+### Commits del paso 4
+
+1. `docs(architecture): plan step 4 modules and jobs`, con esta sección.
+2. `feat(auth): make modules.manage a sensitive permission`
+3. `feat(jobs): add the job queue`
+4. `feat(jobs): add the workers`
+5. `feat(jobs): add the periodic tasks`
+6. `feat(module): add the module trait and registry`
+7. `feat(module): run the migrations of each module`
+8. `feat(module): enable and disable modules`
+9. `feat(status): report the queue and the modules`
+10. `docs(architecture): mark step 4 as done`, después del CI en verde.
 
 ## Riesgos por plataforma
 

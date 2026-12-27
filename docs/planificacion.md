@@ -615,6 +615,17 @@ Límites por IP y por sesión con detección de descargas masivas, bloqueo escal
 
 Cada módulo se activa con un interruptor; si depende de otro, Ateneo lo avisa antes.
 
+Reglas para los módulos y para todo lo opcional:
+
+- **Conexiones externas:** aparte de su base de datos, Ateneo nunca se conecta a un servicio externo sin que el super admin, o alguien con permiso, lo configure.
+- **Lo opcional viene desactivado** y se activa a mano desde el panel: los módulos, las conexiones a servicios externos (Google Drive, OneDrive, S3, inicio de sesión con Google o Microsoft, proveedor de IA, Google Fonts o Fontsource, importación desde DSpace), la página pública de estadísticas y los países en las estadísticas. Las únicas excepciones son las estadísticas propias y el OCR, que vienen activados porque funcionan dentro del servidor y no envían datos a terceros.
+- **Explicación junto a cada interruptor**, en palabras sencillas:
+  - para qué sirve;
+  - qué pasa al activarlo: qué datos usa o envía, a dónde se conecta, qué recursos consume y qué credenciales necesita;
+  - qué pasa al desactivarlo;
+  - de qué otro módulo depende.
+- **Confirmación:** antes de activar algo que se conecta afuera, Ateneo pide confirmarlo.
+
 > **Mockup · módulos** ("Los módulos se activan o desactivan con un interruptor").
 > Seis tarjetas con interruptor. Activados: Estadísticas (visitas y descargas propias) y OCR (texto de PDF escaneados). Desactivados: SWORD (depósito desde otros sistemas), Ranking público (obras más leídas), Biblioteca abierta (en investigación) y Asistente de IA (futuro, versión 0.6 o posterior).
 > Nota al pie: "Si un módulo necesita otro, Ateneo lo indica antes de activarlo".
