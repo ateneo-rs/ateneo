@@ -16,6 +16,7 @@ use tokio::sync::{Notify, oneshot, watch};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior, interval, interval_at, sleep, timeout};
 
+use super::periodic;
 use super::queue::{self, CHANNEL, Job, LOCK_TIMEOUT};
 
 pub const PARALLEL: usize = 2;
@@ -67,6 +68,7 @@ impl Task {
 pub struct Workers {
     options: PgConnectOptions,
     handlers: BTreeMap<&'static str, Handler>,
+    daily: Vec<&'static str>,
     timing: Timing,
 }
 
@@ -77,6 +79,7 @@ impl Workers {
                 .clone()
                 .application_name(APPLICATION_NAME),
             handlers: BTreeMap::new(),
+            daily: Vec::new(),
             timing: Timing::default(),
         }
     }
@@ -98,6 +101,16 @@ impl Workers {
         self
     }
 
+    #[must_use]
+    pub fn daily<F, Fut>(mut self, kind: &'static str, work: F) -> Self
+    where
+        F: Fn(Task) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Outcome> + Send + 'static,
+    {
+        self.daily.push(kind);
+        self.handle(kind, work)
+    }
+
     pub fn start(self) -> Result<Running, getrandom::Error> {
         let mut id = [0; 16];
         getrandom::fill(&mut id)?;
@@ -109,6 +122,7 @@ impl Workers {
             pool,
             worker: Uuid::from_bytes(id),
             handlers: self.handlers,
+            daily: self.daily,
             timing: self.timing,
         };
         let (stop, stopping) = watch::channel(false);
@@ -121,6 +135,7 @@ struct Queue {
     pool: PgPool,
     worker: Uuid,
     handlers: BTreeMap<&'static str, Handler>,
+    daily: Vec<&'static str>,
     timing: Timing,
 }
 
@@ -143,8 +158,7 @@ impl Queue {
                 biased;
                 () = signaled(&mut stopping) => break,
                 _ = review.tick() => {
-                    let recover = queue::recover(&self.pool, OffsetDateTime::now_utc());
-                    let _ = timeout(self.timing.database, recover).await;
+                    let _ = timeout(self.timing.database, self.review()).await;
                 }
                 () = wake.notified() => {}
                 Some(_) = running.join_next() => {}
@@ -161,6 +175,14 @@ impl Queue {
             drain(&mut running).await;
         }
         let _ = timeout(self.timing.database, self.pool.close()).await;
+    }
+
+    async fn review(&self) {
+        let now = OffsetDateTime::now_utc();
+        let _ = queue::recover(&self.pool, now).await;
+        for kind in &self.daily {
+            let _ = periodic::schedule(&self.pool, kind, now).await;
+        }
     }
 
     async fn fill(&self, running: &mut JoinSet<()>, aborting: &watch::Receiver<bool>) {

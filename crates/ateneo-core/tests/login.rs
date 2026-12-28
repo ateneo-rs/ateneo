@@ -300,6 +300,29 @@ async fn the_right_password_opens_a_session(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn signing_in_still_deletes_old_sessions_and_attempts(pool: PgPool) {
+    staff(&pool).await;
+    let first = attempt(&pool, EMAIL, PASSWORD, v4(1), at(0)).await;
+    assert!(matches!(first, LoginOutcome::Success(_)), "{first:?}");
+
+    let later = attempt(&pool, EMAIL, PASSWORD, v4(1), at(92 * DAY)).await;
+    let LoginOutcome::Success(new) = later else {
+        panic!("{later:?}");
+    };
+
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM sessions")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, vec![new.id]);
+    let attempts: i64 = sqlx::query_scalar("SELECT count(*) FROM login_attempts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(attempts, 1);
+}
+
+#[sqlx::test(migrations = false)]
 async fn every_failure_looks_the_same(pool: PgPool) {
     ateneo_core::db::migrate(&pool).await.unwrap();
     account(&pool, "sin-clave@ejemplo.edu", None, "staff", "active").await;

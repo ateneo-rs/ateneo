@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 James Paul Vizuete Davila
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+mod batches;
 pub mod detect;
 mod inspect;
 mod status;
@@ -15,6 +16,8 @@ use sqlx::{ConnectOptions, Connection};
 
 use crate::config::{DatabaseConfig, DatabaseParts};
 
+pub use batches::BATCH;
+pub(crate) use batches::delete_in_batches;
 pub use inspect::{Incompatible, Inspection, MIN_SERVER_MAJOR, MIN_SERVER_VERSION, inspect};
 pub use status::{AppliedMigration, PendingMigration, Status, status};
 

@@ -15,6 +15,7 @@ use super::token::Token;
 use crate::audit::{self, Actor, Entry};
 use crate::auth::AuthError;
 use crate::auth::mfa;
+use crate::db::{BATCH, delete_in_batches};
 
 pub const IDLE_TIMEOUT: Duration = Duration::from_mins(30);
 pub const SENSITIVE_IDLE_TIMEOUT: Duration = Duration::from_mins(15);
@@ -63,6 +64,23 @@ const PURGE_SESSIONS_SQL: &str = "DELETE FROM sessions \
      WHERE least(revoked_at, expires_at, last_seen_at + make_interval(secs => $2)) < $1";
 
 const PURGE_ATTEMPTS_SQL: &str = "DELETE FROM login_attempts WHERE occurred_at < $1";
+
+const PURGE_SESSIONS_BATCH_SQL: &str = "DELETE FROM sessions \
+     WHERE id = ANY(ARRAY( \
+         SELECT id FROM sessions \
+         WHERE least(revoked_at, expires_at, last_seen_at + make_interval(secs => $2)) < $1 \
+         LIMIT $3 \
+         FOR UPDATE SKIP LOCKED \
+     ))";
+
+const PURGE_ATTEMPTS_BATCH_SQL: &str = "DELETE FROM login_attempts \
+     WHERE id = ANY(ARRAY( \
+         SELECT id FROM login_attempts \
+         WHERE occurred_at < $1 \
+         ORDER BY occurred_at \
+         LIMIT $2 \
+         FOR UPDATE SKIP LOCKED \
+     ))";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RevokeReason {
@@ -384,6 +402,29 @@ pub async fn purge(
     Ok(Purged {
         sessions: sessions.rows_affected(),
         attempts: attempts.rows_affected(),
+        challenges,
+    })
+}
+
+pub async fn purge_in_batches(pool: &PgPool, now: OffsetDateTime) -> sqlx::Result<Purged> {
+    let cutoff = now - RETENTION;
+    let sessions = delete_in_batches(pool, || {
+        sqlx::query(PURGE_SESSIONS_BATCH_SQL)
+            .bind(cutoff)
+            .bind(IDLE_TIMEOUT.as_secs_f64())
+            .bind(i64::from(BATCH))
+    })
+    .await?;
+    let attempts = delete_in_batches(pool, || {
+        sqlx::query(PURGE_ATTEMPTS_BATCH_SQL)
+            .bind(cutoff)
+            .bind(i64::from(BATCH))
+    })
+    .await?;
+    let challenges = challenge::purge_in_batches(pool, now).await?;
+    Ok(Purged {
+        sessions,
+        attempts,
         challenges,
     })
 }

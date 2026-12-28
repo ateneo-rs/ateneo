@@ -510,6 +510,25 @@ async fn the_purge_removes_only_expired_challenges(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = false)]
+async fn the_second_step_still_deletes_old_sessions(pool: PgPool) {
+    let (_, seed, _) = enabled_account(&pool).await;
+    let later = at(92 * 24 * 60 * 60);
+    let challenge = challenge_text(&pool, ip(1), later).await;
+    assert_eq!(count(&pool, "SELECT count(*) FROM sessions").await, 1);
+
+    let outcome = second(&pool, &challenge, &code(&seed, later), ip(1), later).await;
+    let SecondStepOutcome::Success(new) = outcome else {
+        panic!("{outcome:?}");
+    };
+
+    let left: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM sessions")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, vec![new.id]);
+}
+
+#[sqlx::test(migrations = false)]
 async fn changes_need_a_recent_password(pool: PgPool) {
     let user_id = staff(&pool).await;
     let token = session_token(&pool, ip(1), at(0)).await;

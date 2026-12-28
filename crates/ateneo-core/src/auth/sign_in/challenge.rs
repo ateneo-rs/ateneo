@@ -9,6 +9,7 @@ use sqlx::{PgExecutor, PgPool};
 
 use super::token::{SecretToken, TokenKind};
 use crate::auth::AuthError;
+use crate::db::{BATCH, delete_in_batches};
 
 pub const LIFETIME: Duration = Duration::from_mins(5);
 pub const MAX_FAILURES: i16 = 5;
@@ -31,6 +32,15 @@ const DELETE_SQL: &str = "DELETE FROM login_challenges WHERE token_hash = $1";
 const DELETE_FOR_USER_SQL: &str = "DELETE FROM login_challenges WHERE user_id = $1";
 
 const PURGE_SQL: &str = "DELETE FROM login_challenges WHERE expires_at <= $1";
+
+const PURGE_BATCH_SQL: &str = "DELETE FROM login_challenges \
+     WHERE token_hash = ANY(ARRAY( \
+         SELECT token_hash FROM login_challenges \
+         WHERE expires_at <= $1 \
+         ORDER BY expires_at \
+         LIMIT $2 \
+         FOR UPDATE SKIP LOCKED \
+     ))";
 
 pub enum ChallengeKind {}
 
@@ -124,4 +134,13 @@ pub async fn delete_for_user<'e>(
 pub async fn purge<'e>(executor: impl PgExecutor<'e>, now: OffsetDateTime) -> sqlx::Result<u64> {
     let done = sqlx::query(PURGE_SQL).bind(now).execute(executor).await?;
     Ok(done.rows_affected())
+}
+
+pub(super) async fn purge_in_batches(pool: &PgPool, now: OffsetDateTime) -> sqlx::Result<u64> {
+    delete_in_batches(pool, || {
+        sqlx::query(PURGE_BATCH_SQL)
+            .bind(now)
+            .bind(i64::from(BATCH))
+    })
+    .await
 }

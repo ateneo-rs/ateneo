@@ -1286,11 +1286,15 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Tareas repetibles:** una tarea puede correr dos veces si el proceso se cae justo al terminar, así que cada una debe poder repetirse sin daño.
 - **Cierre ordenado:** al cerrar, los trabajadores dejan de tomar tareas y esperan hasta 30 segundos a las que están en marcha. Las que no terminan se cancelan y vuelven a la cola sin gastar el intento, porque cerrar Ateneo no es un fallo de la tarea. Si una no responde a la cancelación en 5 segundos, el programa termina igual. Cada consulta de los trabajadores tiene un límite de 5 segundos, para que una base que no responde tampoco impida cerrar.
 - **Tiempo de parada:** en el peor caso, el cierre tarda hasta unos 65 segundos. Quien instale Ateneo debe dar al menos 70 segundos de tiempo de parada; si no, el sistema puede cortar el programa antes de que las tareas vuelvan a la cola. Docker da 10 segundos por defecto, así que hay que subirlo; systemd da 90, que alcanza.
-- **Tareas periódicas:** se programan con `unique_key`, así que nunca hay dos iguales pendientes. Hay dos, una vez al día: borrar las sesiones y los intentos de inicio de sesión de más de 90 días, y borrar las tareas viejas.
+- **Tareas periódicas:** hay dos, una vez al día. `auth.purge` borra las sesiones y los intentos de inicio de sesión de más de 90 días, y los pasos de verificación (`login_challenges`) ya vencidos. `jobs.purge` borra las tareas viejas. Se programan con `unique_key`, así que nunca hay dos iguales pendientes, aunque haya varios procesos.
+- **Cuándo corren:** al arrancar y en cada revisión, los trabajadores ponen en la cola la tarea periódica que falte, para 24 horas después de que terminó la última, bien o mal. Si nunca corrió, o si ya pasó más de un día, corre enseguida. Tras varios días apagado, corre una sola vez.
+- **Borrado por partes:** las tareas periódicas borran de 1000 en 1000 filas, cada parte en su propia transacción. Las filas que otro proceso tiene bloqueadas se saltan y quedan para la vez siguiente. Repetir el borrado no hace daño.
+- **Hora de la cola:** la del programa, siempre en UTC. PostgreSQL solo la guarda y la compara, así que su zona horaria no influye.
 - **Límite de `unique_key`:** mientras una tarea con `unique_key` no termina, otra igual se descarta. Por eso, una tarea que deba repetirse si los datos cambian durante su ejecución no debe usar esa clave.
-- **Conservación:** las completadas se borran a los 7 días y las fallidas a los 90.
+- **Conservación:** las completadas se borran a los 7 días y las fallidas a los 90, contados desde que terminaron. Las que esperan o están en marcha no se borran nunca.
 - **Datos sensibles:** `payload` lleva solo identificadores, y `last_error` un código fijo, nunca el texto del error. Si una tarea devuelve algo que parece un texto, se guarda `invalid_error`. Ninguno guarda contraseñas, tokens, correos ni IP. `last_error` se conserva aunque un intento posterior termine bien.
-- **Pendiente del paso 7:** Rust escribe el mensaje de un `panic` en la salida de errores del programa. Ese mensaje no se guarda en `jobs`, pero hay que evitar que llegue a los registros con datos personales.
+- **Pendiente del paso 7, tareas periódicas:** hasta que haya un servidor, nadie las ejecuta. El servidor debe iniciar los trabajadores con `Workers::maintenance` y cerrarlos con `Running::stop`, y en ese mismo cambio se quita el borrado que hoy hace el inicio de sesión.
+- **Pendiente del paso 7, mensajes de `panic`:** Rust escribe el mensaje de un `panic` en la salida de errores del programa. Ese mensaje no se guarda en `jobs`, pero hay que evitar que llegue a los registros con datos personales.
 
 ### Módulos
 
