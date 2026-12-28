@@ -7,4 +7,5 @@ pub mod config;
 pub mod db;
 pub mod install;
 pub mod jobs;
+pub mod module;
 pub mod settings;
