@@ -134,7 +134,7 @@ where
     }
 }
 
-async fn connect_once(options: &PgConnectOptions) -> Result<PgConnection, DbError> {
+pub(crate) async fn connect_once(options: &PgConnectOptions) -> Result<PgConnection, DbError> {
     with_retries(|| try_connect(options)).await
 }
 

@@ -25,6 +25,7 @@ async fn migrations_create_central_tables(pool: PgPool) {
             "jobs",
             "login_attempts",
             "login_challenges",
+            "module_migrations",
             "role_assignments",
             "role_permissions",
             "roles",

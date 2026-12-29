@@ -510,6 +510,56 @@ fn settings_must_be_complete_and_consistent() {
 }
 
 #[test]
+fn migrations_are_numbered_from_one_without_gaps() {
+    const FIRST: Migration = Migration {
+        version: 1,
+        name: "first_table",
+        sql: "SELECT 1",
+    };
+    const SECOND: Migration = Migration {
+        version: 2,
+        ..FIRST
+    };
+    const THIRD: Migration = Migration {
+        version: 3,
+        ..FIRST
+    };
+    let with = |migrations| {
+        vec![Sample {
+            migrations,
+            ..sample("prueba")
+        }]
+    };
+
+    assert!(registry(with(&[])).is_ok());
+    assert!(registry(with(&[FIRST, SECOND, THIRD])).is_ok());
+    for migrations in [
+        &[FIRST, FIRST] as &[Migration],
+        &[SECOND, FIRST],
+        &[FIRST, THIRD],
+        &[SECOND],
+        &[Migration {
+            version: 0,
+            ..FIRST
+        }],
+        &[Migration {
+            name: "Primera tabla",
+            ..FIRST
+        }],
+        &[Migration {
+            sql: " \n",
+            ..FIRST
+        }],
+    ] {
+        assert_eq!(
+            rejection(with(migrations)),
+            (Some("prueba"), Reason::InvalidMigrations),
+            "{migrations:?}"
+        );
+    }
+}
+
+#[test]
 fn secrets_are_never_visible() {
     let values = json!({
         "token": "clave-muy-secreta",
@@ -540,6 +590,7 @@ fn rejections_only_show_fixed_codes() {
         (Reason::MissingText, "missing_text"),
         (Reason::InvalidSettings, "invalid_settings"),
         (Reason::InvalidConnection, "invalid_connection"),
+        (Reason::InvalidMigrations, "invalid_migrations"),
         (Reason::MissingDependency, "missing_dependency"),
         (Reason::DependencyCycle, "dependency_cycle"),
         (Reason::DefaultNotAllowed, "default_not_allowed"),

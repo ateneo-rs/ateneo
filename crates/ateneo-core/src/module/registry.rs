@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::settings::{SettingKind, is_valid_schema};
-use super::{Connection, Destination, Info, Migration, Module, Setting, is_blank};
+use super::{Connection, Destination, Info, Migration, Module, Setting, is_blank, migrate};
 
 pub const MAX_ID_CHARS: usize = 20;
 pub const ON_BY_DEFAULT: [&str; 2] = ["stats", "ocr"];
@@ -17,6 +17,7 @@ pub enum Reason {
     MissingText,
     InvalidSettings,
     InvalidConnection,
+    InvalidMigrations,
     MissingDependency,
     DependencyCycle,
     DefaultNotAllowed,
@@ -32,6 +33,7 @@ impl Reason {
             Self::MissingText => "missing_text",
             Self::InvalidSettings => "invalid_settings",
             Self::InvalidConnection => "invalid_connection",
+            Self::InvalidMigrations => "invalid_migrations",
             Self::MissingDependency => "missing_dependency",
             Self::DependencyCycle => "dependency_cycle",
             Self::DefaultNotAllowed => "default_not_allowed",
@@ -90,6 +92,9 @@ impl Registered {
             .all(|connection| is_valid_connection(connection, self.settings))
         {
             return Err(Reason::InvalidConnection);
+        }
+        if !migrate::are_valid(self.migrations) {
+            return Err(Reason::InvalidMigrations);
         }
         let needed: Vec<&Self> = all
             .iter()

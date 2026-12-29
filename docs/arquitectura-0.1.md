@@ -132,9 +132,9 @@ También lleva `status` (`queued`, `running`, `done` o `failed`), `last_error` y
 | Columna | Detalle |
 |---|---|
 | `module_id` | Id del módulo |
-| `version` | Número de la migración |
-| `name` | Nombre |
-| `checksum` | SHA-256 del SQL |
+| `version` | Número de la migración, desde 1; junto con `module_id` es la clave |
+| `name` | Nombre: palabras en minúsculas unidas con guion bajo |
+| `checksum` | SHA-256 del SQL, con los saltos de línea como LF |
 | `applied_at` | Fecha de aplicación |
 
 ### `modules`
@@ -157,8 +157,9 @@ Así una actualización nunca enciende nada sin que alguien lo decida: ni un mó
 
 - **Centrales:** en `crates/ateneo-core/migrations/`, aplicadas con `sqlx::migrate!` al arrancar y en `ateneo init`.
 - **De cada módulo:** `Module::migrations` devuelve una lista fija; el SQL de cada una se carga con `include_str!`. Se aplican en orden, cada una en su transacción, y se registran en `module_migrations`. Se aplican al activar el módulo y, si ya está activado, al arrancar.
-- **Solo tablas `mod_<id>_*`:** antes de confirmar la transacción, Ateneo revisa en `pg_catalog` los objetos creados; si alguno no empieza con `mod_<id>_`, deshace la migración y el módulo no se activa.
+- **Solo tablas `mod_<id>_*`:** antes de confirmar la transacción, Ateneo compara `pg_catalog` y las filas escritas con lo que había al empezar; si cambió algo que no empieza con `mod_<id>_`, deshace la migración y el módulo no se activa.
 - Si el `checksum` de una migración ya aplicada cambia, el arranque se detiene con un error claro.
+- Las reglas completas están en "Migraciones de los módulos", dentro de "Módulos y cola (paso 4)".
 
 ## Módulos y salud
 
@@ -1300,7 +1301,7 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 ### Módulos
 
 - **Id:** solo letras minúsculas, hasta 20. Sin guion bajo, para que `mod_<id>_` nunca se confunda con el de otro módulo. No cambia nunca: es la clave de sus tablas, su estado y sus migraciones. El registro lo lee una sola vez; que no cambie entre versiones se cuida al revisar el código, porque para Ateneo un id nuevo es otro módulo, que entra apagado.
-- **Registro:** una lista fija en el binario. Se rechaza al arrancar si algo está mal, con un código fijo y el id del módulo (sin el id, si es el id lo que no vale): `invalid_id`, `duplicate_id`, `missing_text`, `invalid_settings`, `invalid_connection`, `missing_dependency`, `dependency_cycle`, `default_not_allowed`, `default_connects_outside` o `default_needs_disabled`. Los módulos quedan ordenados: cada uno después de los que necesita.
+- **Registro:** una lista fija en el binario. Se rechaza al arrancar si algo está mal, con un código fijo y el id del módulo (sin el id, si es el id lo que no vale): `invalid_id`, `duplicate_id`, `missing_text`, `invalid_settings`, `invalid_connection`, `invalid_migrations`, `missing_dependency`, `dependency_cycle`, `default_not_allowed`, `default_connects_outside` o `default_needs_disabled`. Los módulos quedan ordenados: cada uno después de los que necesita.
 - **Explicación:** `info` la pide completa y en español: para qué sirve, qué datos usa o envía, qué recursos consume, qué credenciales necesita y qué pasa al desactivarlo. A dónde se conecta sale de sus conexiones, y de qué depende, de `depends_on`, para no escribirlo dos veces.
 - **Conexiones externas:** cada una lleva el nombre del servicio y su destino: un servidor fijo, sin comodines, o el ajuste donde la institución lo escribe. Declararlas no impide que el código se conecte a otro lado; eso se cuida al revisar cada módulo.
 - **Ajustes:** `settings_schema` es una lista fija: interruptor, número, texto, opción o secreto, cada uno con su clave, su nombre y su ayuda. Un secreto no puede tener valor por defecto ni ser el destino de una conexión. Todo lo que muestre o registre ajustes pasa por `module::visible`, que cambia los secretos por `[REDACTED]` y quita lo que no está declarado. En este paso no se guarda ningún ajuste: llega en el paso 7, con el panel, y los secretos se guardarán cifrados.
@@ -1309,7 +1310,21 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Activar:** pide `modules.manage`. Si falta activar una dependencia, no se activa y dice cuál. Si el módulo se conecta afuera, el núcleo exige la confirmación, no solo el panel.
 - **Desactivar:** pide `modules.manage`. Si otro módulo activo lo necesita, no se desactiva y dice cuáles lo usan. Sus tablas y datos se quedan, y sus tareas esperan sin ejecutarse.
 - **`modules.manage` es un permiso sensible:** activar un módulo puede abrir conexiones externas. Quien lo tenga necesita la verificación en dos pasos, con los mismos 7 días de gracia, y su sesión se cierra a los 15 minutos sin uso.
-- **Límite de la revisión `mod_<id>_`:** detecta objetos con otro nombre, pero no que una migración cambie datos de una tabla central. Protege de errores, no de un módulo malicioso; se acepta porque los módulos vienen dentro del programa.
+
+### Migraciones de los módulos
+
+- **Cuándo:** al activar un módulo y al arrancar, solo las de los módulos activos. Las dos usan la misma función, `Registry::migrate`: el commit 8 la llama al activar, y el servidor, al arrancar, en el paso 7.
+- **Números:** 1, 2, 3…, sin saltos ni repetidos; si no, el registro rechaza el módulo con `invalid_migrations`. Así nunca aparece una migración nueva antes de una ya aplicada.
+- **Orden:** primero las de los módulos de los que depende. Si una dependencia no está activa, no se aplica ninguna (`dependency_disabled`).
+- **Revisión previa:** antes de aplicar nada, se comparan las sumas de todas las ya aplicadas. Si una cambió (`changed_migration`), o la base tiene una que este programa no conoce (`unknown_migration`, por ejemplo al volver a una versión anterior), no se aplica ninguna. Los saltos CRLF se pasan a LF antes de sumar y de ejecutar.
+- **Todo o nada:** cada migración va en su transacción junto con su fila en `module_migrations`. PostgreSQL rechaza un `COMMIT` o `ROLLBACK` dentro del SQL, porque se ejecuta desde un bloque `DO`. Si una falla (`migration_failed`), las anteriores quedan aplicadas y la próxima vez se sigue desde la que falló.
+- **Qué va en una migración:** solo cambios de estructura, como crear tablas, columnas o índices. Como cada migración corre dentro de una transacción y de un bloque `DO`, no puede usar comandos que PostgreSQL no permite ahí, como `CREATE INDEX CONCURRENTLY` o `VACUUM`. Llenar o recalcular muchos datos va como una tarea de la cola, no en una migración, para no chocar con el límite de 5 minutos.
+- **Solo lo suyo:** un módulo puede leer las tablas centrales, pero no cambiar su estructura ni sus datos, ni los de otro módulo (`foreign_change`). Tampoco puede crear una clave foránea hacia ellas, porque agrega disparadores a la tabla central y puede impedir que se borren sus filas; si un módulo real la necesita, se decide entonces.
+- **Límite de esta revisión:** protege de errores, no de un módulo malicioso, porque el SQL corre con el mismo usuario de PostgreSQL. No detecta que avance una secuencia central, ni ve los cambios de datos si el servidor tiene `track_counts` apagado. Eso se cuida al revisar el código y se acepta porque los módulos vienen dentro del programa.
+- **Varios procesos:** un candado de PostgreSQL deja migrar a uno solo; los demás esperan y después encuentran todo aplicado.
+- **Límites de tiempo:** 1 minuto para esperar a otro proceso y 10 segundos para una tabla ocupada (`busy`), y 5 minutos por migración (`timeout`). Si el servidor de PostgreSQL deja de responder, Ateneo corta 10 segundos después de cada límite.
+- **Sin vuelta atrás:** no hay migraciones para deshacer, y desactivar un módulo no borra sus tablas ni su historial.
+- **Errores:** código fijo, id del módulo y número de la migración, sin el SQL ni el texto de PostgreSQL. El servidor de PostgreSQL sí puede escribir el SQL que falla en su propio registro.
 
 ### Registro de auditoría
 
