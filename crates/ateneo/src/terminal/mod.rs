@@ -139,6 +139,32 @@ pub fn mode() -> Mode {
     decision().mode
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Marks {
+    pub good: &'static str,
+    pub bad: &'static str,
+    pub neutral: &'static str,
+}
+
+pub fn marks() -> Marks {
+    marks_for(mode())
+}
+
+fn marks_for(mode: Mode) -> Marks {
+    match mode {
+        Mode::Full => Marks {
+            good: "✔",
+            bad: "✖",
+            neutral: "·",
+        },
+        Mode::Ascii | Mode::Plain | Mode::Automatic(_) => Marks {
+            good: "+",
+            bad: "x",
+            neutral: "-",
+        },
+    }
+}
+
 pub fn is_interactive() -> bool {
     !matches!(mode(), Mode::Automatic(_))
 }
@@ -283,6 +309,23 @@ impl Drop for Setup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_full_mode_uses_marks_outside_ascii() {
+        let is_ascii = |mode| {
+            let marks = marks_for(mode);
+            format!("{}{}{}", marks.good, marks.bad, marks.neutral).is_ascii()
+        };
+
+        assert!(!is_ascii(Mode::Full));
+        for mode in [
+            Mode::Ascii,
+            Mode::Plain,
+            Mode::Automatic(Reason::NoTerminal),
+        ] {
+            assert!(is_ascii(mode), "{mode:?}");
+        }
+    }
 
     fn terminal() -> Facts {
         Facts {

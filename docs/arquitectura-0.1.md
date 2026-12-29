@@ -1335,6 +1335,24 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Sin vuelta atrás:** no hay migraciones para deshacer, y desactivar un módulo no borra sus tablas ni su historial.
 - **Errores:** código fijo, id del módulo y número de la migración, sin el SQL ni el texto de PostgreSQL. El servidor de PostgreSQL sí puede escribir el SQL que falla en su propio registro.
 
+### La cola y los módulos en `ateneo status`
+
+`Registry::overview` arma el informe en el núcleo y `ateneo status` solo lo escribe, para que el panel use el mismo en el paso 7.
+
+- **Cola:** cuántas tareas hay listas, programadas para después, en pausa, en marcha, trabadas, terminadas y fallidas, sin contar ninguna dos veces. Dice desde cuándo espera la lista más antigua, desde cuándo no da señales la trabada más antigua y, por cada tipo de tarea, cuántas fallaron y cuándo fue la última, hasta 10 tipos. Las horas van en UTC.
+- **En pausa:** las que esperan de un módulo apagado, que espera una dependencia o que ya no existe.
+- **Trabadas:** en marcha y con 5 minutos o más sin renovar `locked_at`, el mismo límite con que los trabajadores las recuperan.
+- **Módulos:** cada uno dice si está apagado, si espera una dependencia y cuál, o si está encendido, con su salud. Solo se revisa la salud de los que funcionan. Un id que está en `modules` y no en el programa se muestra aparte.
+- **Datos personales:** el informe no lee `payload`, `unique_key` ni `last_error`. Muestra solo tipos de tarea, ids y nombres de módulos, números, horas y códigos fijos.
+- **Solo lee:** `ateneo status` se conecta con `db::connect_read_only`, que pide a PostgreSQL rechazar cualquier escritura, también la de un módulo en su revisión de salud. Protege de errores, no de un módulo malicioso, que podría quitar esa opción. No guarda módulos nuevos, no aplica migraciones, no recupera tareas y no escribe en `audit_log`.
+- **Límites de tiempo:** 5 segundos para conectarse, para cada consulta y para la salud de todos los módulos juntos. Un módulo que no responde queda como `timeout` y no detiene lo demás. PostgreSQL también corta la consulta a los 5 segundos, para que no siga corriendo sola.
+- **Errores al leer:** `missing_table`, `timeout` o `database_error`, sin el texto de PostgreSQL, tampoco con `--verbose`. Con migraciones pendientes, una tabla que falta es normal y el informe dice que se creará al aplicarlas.
+- **Código de salida:** 0 si el informe se pudo hacer, aunque tenga avisos: tareas fallidas o trabadas, un módulo con aviso o que espera una dependencia, o migraciones pendientes. 1 si algo no funciona en este momento: la base no responde, no se pudo leer la cola o los módulos, o falla un módulo encendido. Una tarea fallida se conserva 90 días; si diera error, el comando fallaría todo ese tiempo por algo que ya pasó.
+- **Símbolos:** `✔`, `✖` y `·` solo en el modo completo. En ASCII, sencillo y sin terminal, `+`, `x` y `-`, en todo `ateneo status`.
+- **Sin JSON:** nadie lo usa todavía, y publicar un formato obliga a mantenerlo. El panel usa el informe del núcleo, no la salida del comando.
+- **Quién lo ve:** quien pueda ejecutar comandos en el servidor y leer `ateneo.toml`, que ya guarda la contraseña de la base. Por eso no pide sesión ni deja registro.
+- **Pendiente del paso 7, informe:** en el panel, este informe pide el permiso "Ver estado del sistema". Mientras no haya un servidor nadie ejecuta las tareas, así que una lista desde hace días no es un fallo y no da aviso.
+
 ### Registro de auditoría
 
 - `module.enable` y `module.disable`, con el id del módulo y, si se conecta afuera, que se confirmó.

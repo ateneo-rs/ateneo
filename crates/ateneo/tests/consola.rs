@@ -3,6 +3,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing)]
 
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::num::NonZeroU16;
 use std::path::PathBuf;
@@ -910,6 +911,38 @@ async fn admin_reset_in_plain_mode_needs_an_explicit_yes_with_postgres(pool: PgP
     assert!(!session.has_styles(), "{screen}");
     assert_eq!(foreign_symbols(&screen), "", "{screen}");
     assert!(has_password(&pool, "primera@ejemplo.edu", ADMIN_PASSWORD).await);
+}
+
+#[sqlx::test(migrations = false)]
+#[ignore = "usa una terminal simulada y PostgreSQL; corre en el trabajo consola del CI en Linux"]
+async fn status_draws_the_marks_of_each_mode_with_postgres(pool: PgPool) {
+    let config = installed_site(&pool, Some("primera@ejemplo.edu")).await;
+    sqlx::query(
+        "INSERT INTO jobs (kind, status, finished_at) VALUES ('text.extract', 'failed', now())",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    for (name, args, bad, outside_ascii) in [
+        ("status-full", &["status"][..], "✖", "✔·✖"),
+        ("status-ascii", &["status", "--ascii"], "x", ""),
+        ("status-plain", &["status", "--plain"], "x", ""),
+    ] {
+        let mut session = Session::start_installed(name, args, &config);
+        let status = session.finish();
+
+        let screen = session.contents();
+        assert_eq!(status.exit_code(), 0, "{screen}");
+        assert!(screen.contains(&format!("  {bad} Fallidas: 1")), "{screen}");
+        assert!(
+            screen.contains("Módulos: esta versión no trae ninguno"),
+            "{screen}"
+        );
+        let symbols: BTreeSet<char> = foreign_symbols(&screen).chars().collect();
+        assert_eq!(symbols, outside_ascii.chars().collect(), "{screen}");
+        assert!(!session.has_styles(), "{screen}");
+    }
 }
 
 #[sqlx::test(migrations = false)]

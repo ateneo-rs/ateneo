@@ -49,7 +49,7 @@ cli-option-help = domain, port, data_dir, database.url, database.max_connections
 cli-value-name = valor
 cli-value-help = El valor nuevo
 cli-yes-help = Aplica el cambio sin pedir confirmación
-cli-status-about = Muestra la conexión a la base y las migraciones aplicadas
+cli-status-about = Muestra cómo están la base de datos, las cuentas, la cola de tareas y los módulos
 cli-status-usage = ateneo status
 cli-admin-about = Gestiona las cuentas de super administrador desde la consola
 cli-admin-usage = ateneo admin <comando>
@@ -281,11 +281,11 @@ status-connection-ok = Conexión: correcta (PostgreSQL { $version })
 status-connection-failed = Conexión: falló. { $detail }
 status-slow-localhost = La conexión tardó { $ms } ms. La dirección de la base usa localhost, y en Windows localhost prueba primero ::1 (IPv6); si PostgreSQL solo escucha en IPv4, cada conexión nueva espera unos 2 segundos. Usa 127.0.0.1 en lugar de localhost.
 status-migrations-applied = Migraciones aplicadas: { $count }
-status-migration-ok = {"  "}✔ { $version } { $description } ({ $date })
-status-migration-failed = {"  "}✖ { $version } { $description } ({ $date }, falló)
+status-migration-ok = {"  "}{ $mark } { $version } { $description } ({ $date })
+status-migration-failed = {"  "}{ $mark } { $version } { $description } ({ $date }, falló)
 status-migrations-none-pending = Migraciones pendientes: ninguna
 status-migrations-pending = Migraciones pendientes: { $count }
-status-migration-pending = {"  "}· { $version } { $description }
+status-migration-pending = {"  "}{ $mark } { $version } { $description }
 status-migrations-hint = Las migraciones pendientes se aplicarán al iniciar el servidor de Ateneo.
 status-site-state = Estado del sitio: { $value }
 status-timezone = Zona horaria: { $value }
@@ -294,12 +294,12 @@ status-super-admins = Super administradores activos: { $count }
 status-super-admins-none = Super administradores activos: ninguno
 status-no-super-admin = no hay ningún super administrador activo. Ejecuta `ateneo admin create`.
 status-account = { $name } ({ $email })
-status-account-enabled = {"  "}✔ { $account }: verificación en dos pasos activa
-status-account-grace = {"  "}· { $account }: en días de gracia, { $count ->
+status-account-enabled = {"  "}{ $mark } { $account }: verificación en dos pasos activa
+status-account-grace = {"  "}{ $mark } { $account }: en días de gracia, { $count ->
         [one] le queda 1 día
        *[other] le quedan { $count } días
     }
-status-account-overdue = {"  "}✖ { $account }: sin verificación en dos pasos y con los días de gracia vencidos
+status-account-overdue = {"  "}{ $mark } { $account }: sin verificación en dos pasos y con los días de gracia vencidos
 status-pending-accounts = Otras cuentas que deben activar la verificación en dos pasos:
 status-pending-more = {"  "}y { $count } más
 status-two-factor-summary = Verificación en dos pasos obligatoria: { $enabled } de { $count ->
@@ -316,6 +316,30 @@ status-two-factor-key-missing = { $count ->
         [one] 1 cuenta tiene la verificación en dos pasos guardada con una clave de cifrado que ya no está en { $path }. Esa persona no podrá entrar con su código.
        *[other] { $count } cuentas tienen la verificación en dos pasos guardada con una clave de cifrado que ya no está en { $path }. Esas personas no podrán entrar con su código.
     } Recupera el archivo ateneo.toml desde su respaldo. Si no lo tienes, los super admins se recuperan con `ateneo admin reset` y las demás cuentas las restablece un super admin desde el panel; después, cada persona vuelve a activar su verificación.
+status-queue = Cola de tareas:
+status-queue-empty = Cola de tareas: vacía
+status-queue-missing = Cola de tareas: todavía no existe; se crea al aplicar las migraciones pendientes.
+status-queue-unreadable = Cola de tareas: no se pudo leer ({ $code })
+status-queue-ready = {"  "}{ $mark } Listas para correr: { $count } (la más antigua espera desde { $since })
+status-queue-scheduled = {"  "}{ $mark } Programadas para después: { $count }
+status-queue-paused = {"  "}{ $mark } En pausa, porque su módulo no está funcionando: { $count }
+status-queue-running = {"  "}{ $mark } En marcha: { $count }
+status-queue-stuck = {"  "}{ $mark } Trabadas: { $count } (la más antigua, sin señales desde { $since })
+status-queue-done = {"  "}{ $mark } Terminadas: { $count }
+status-queue-failed = {"  "}{ $mark } Fallidas: { $count }
+status-queue-failed-kind = {"    "}{ $kind }: { $count } (la última, { $last })
+status-queue-failed-more = {"    "}y otros tipos de tarea: { $count }
+status-queue-stuck-warning = hay tareas trabadas: llevan 5 minutos o más en marcha sin dar señales. Vuelven solas a la cola, o quedan como fallidas si ya usaron todos sus intentos, cuando el servidor de Ateneo está funcionando.
+status-modules = Módulos:
+status-modules-none = Módulos: esta versión no trae ninguno
+status-modules-missing = Módulos: todavía no hay datos; se crean al aplicar las migraciones pendientes.
+status-modules-unreadable = Módulos: no se pudieron leer ({ $code })
+status-module-good = {"  "}{ $mark } { $name } ({ $id }): encendido y funcionando
+status-module-warning = {"  "}{ $mark } { $name } ({ $id }): encendido, con un aviso ({ $detail })
+status-module-failing = {"  "}{ $mark } { $name } ({ $id }): encendido, pero falla ({ $detail })
+status-module-waiting = {"  "}{ $mark } { $name } ({ $id }): encendido, pero espera a que se active: { $detail }
+status-module-off = {"  "}{ $mark } { $name } ({ $id }): apagado
+status-module-unknown = {"  "}{ $mark } { $id }: está en la base, pero esta versión de Ateneo no lo trae
 
 site-state-install-incomplete = instalación incompleta
 site-state-fresh = recién instalado

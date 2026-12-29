@@ -8,6 +8,7 @@ mod exit;
 mod i18n;
 mod init;
 mod modules;
+mod overview;
 mod prompt;
 mod status;
 mod terminal;

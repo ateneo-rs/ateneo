@@ -213,7 +213,7 @@ impl Registry {
         Ok(Changed::Done)
     }
 
-    fn working(&self, on: &[String]) -> Vec<&'static str> {
+    pub(super) fn working(&self, on: &[String]) -> Vec<&'static str> {
         let mut working = Vec::new();
         for module in self.modules() {
             if on.iter().any(|id| id == module.id)
@@ -225,7 +225,7 @@ impl Registry {
         working
     }
 
-    fn needs(&self, id: &str) -> Vec<&'static str> {
+    pub(super) fn needs(&self, id: &str) -> Vec<&'static str> {
         let mut needed: Vec<&'static str> = Vec::new();
         for module in self.modules().iter().rev() {
             if module.id == id || needed.contains(&module.id) {

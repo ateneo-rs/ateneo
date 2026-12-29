@@ -3,6 +3,7 @@
 
 mod health;
 mod migrate;
+mod overview;
 mod registry;
 mod settings;
 mod state;
@@ -13,6 +14,7 @@ use sqlx::PgPool;
 
 pub use health::{Health, INVALID_CODE, LIMIT, Report, TIMEOUT, check};
 pub use migrate::{Applied, Cause, Limits, MIGRATIONS_LOCK_NAMESPACE, Stopped};
+pub use overview::{Known, Modules, Overview, State};
 pub use registry::{MAX_ID_CHARS, ON_BY_DEFAULT, Reason, Registered, Registry, Rejected};
 pub use settings::{Choice, REDACTED, Setting, SettingKind, visible};
 pub use state::{Arrival, Changed, MODULES_LOCK_NAMESPACE, Refused};

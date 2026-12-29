@@ -4,6 +4,7 @@
 mod batches;
 pub mod detect;
 mod inspect;
+mod query;
 mod status;
 
 use std::io;
@@ -12,19 +13,21 @@ use std::time::Duration;
 
 use sqlx::migrate::{MigrateError, Migrator};
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgPool, PgPoolOptions};
-use sqlx::{ConnectOptions, Connection};
+use sqlx::{ConnectOptions, Connection, Executor};
 
 use crate::config::{DatabaseConfig, DatabaseParts};
 
 pub use batches::BATCH;
 pub(crate) use batches::delete_in_batches;
 pub use inspect::{Incompatible, Inspection, MIN_SERVER_MAJOR, MIN_SERVER_VERSION, inspect};
+pub use query::{QueryProblem, within};
 pub use status::{AppliedMigration, PendingMigration, Status, status};
 
 pub static MIGRATOR: Migrator = sqlx::migrate!();
 
 const ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 const RETRY_DELAYS: [Duration; 2] = [Duration::from_millis(100), Duration::from_millis(300)];
+const READ_ONLY_SQL: &str = "SET default_transaction_read_only = on; SET statement_timeout = '5s'";
 
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
@@ -147,11 +150,24 @@ async fn try_connect(options: &PgConnectOptions) -> Result<PgConnection, DbError
 }
 
 pub async fn connect(config: &DatabaseConfig) -> Result<PgPool, DbError> {
+    connect_pool(config, PgPoolOptions::new()).await
+}
+
+pub async fn connect_read_only(config: &DatabaseConfig) -> Result<PgPool, DbError> {
+    let pool = PgPoolOptions::new().after_connect(|connection, _| {
+        Box::pin(async move {
+            connection.execute(READ_ONLY_SQL).await?;
+            Ok(())
+        })
+    });
+    connect_pool(config, pool).await
+}
+
+async fn connect_pool(config: &DatabaseConfig, pool: PgPoolOptions) -> Result<PgPool, DbError> {
     let options = options(&config.url)?;
     let _ = connect_once(&options).await?.close().await;
 
-    PgPoolOptions::new()
-        .max_connections(config.max_connections)
+    pool.max_connections(config.max_connections)
         .acquire_timeout(ACQUIRE_TIMEOUT)
         .connect_with(options)
         .await

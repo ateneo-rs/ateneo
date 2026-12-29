@@ -8,12 +8,16 @@ use ateneo_core::auth::mfa::{self, RequiredAccount, State};
 use ateneo_core::auth::two_factor;
 use ateneo_core::config::{self, Config, FileAccess};
 use ateneo_core::db;
+use ateneo_core::module::LIMIT;
 use ateneo_core::settings;
 use sqlx::PgPool;
 use sqlx::types::time::OffsetDateTime;
+use tokio::time::timeout;
 
 use crate::exit::{Exit, config_error, db_error, query_error};
 use crate::i18n::{t, tr, tr_count};
+use crate::overview;
+use crate::terminal::marks;
 
 const SLOW_CONNECTION: Duration = Duration::from_secs(1);
 const PENDING_NAMES_SHOWN: usize = 10;
@@ -55,7 +59,7 @@ pub async fn run() -> Result<(), Exit> {
     }
 
     let started = Instant::now();
-    let connected = db::connect(&config.database).await;
+    let connected = db::connect_read_only(&config.database).await;
     let elapsed = started.elapsed();
     let pool = match connected {
         Ok(pool) => pool,
@@ -68,13 +72,10 @@ pub async fn run() -> Result<(), Exit> {
         }
     };
 
-    let status = match db::status(&pool).await {
+    let status = match limited(db::status(&pool)).await {
         Ok(status) => status,
-        Err(err) => {
-            println!(
-                "{}",
-                tr("status-connection-failed", &[("detail", query_error(&err))])
-            );
+        Err(detail) => {
+            println!("{}", tr("status-connection-failed", &[("detail", detail)]));
             return Err(Exit::Reported);
         }
     };
@@ -101,17 +102,19 @@ pub async fn run() -> Result<(), Exit> {
             &[("count", status.applied.len().to_string())]
         )
     );
+    let marks = marks();
     for migration in &status.applied {
-        let id = if migration.success {
-            "status-migration-ok"
+        let (id, mark) = if migration.success {
+            ("status-migration-ok", marks.good)
         } else {
-            "status-migration-failed"
+            ("status-migration-failed", marks.bad)
         };
         println!(
             "{}",
             tr(
                 id,
                 &[
+                    ("mark", mark.to_string()),
                     ("version", format!("{:04}", migration.version)),
                     ("description", migration.description.clone()),
                     ("date", migration.installed_on.clone()),
@@ -136,6 +139,7 @@ pub async fn run() -> Result<(), Exit> {
                 tr(
                     "status-migration-pending",
                     &[
+                        ("mark", marks.neutral.to_string()),
                         ("version", format!("{:04}", migration.version)),
                         ("description", migration.description.clone()),
                     ]
@@ -143,10 +147,12 @@ pub async fn run() -> Result<(), Exit> {
             );
         }
         println!("{}", t("status-migrations-hint"));
-        return Ok(());
+        return overview::show(&pool, true).await;
     }
 
-    let state = settings::get_text(&pool, settings::SITE_STATE).await?;
+    let state = limited(settings::get_text(&pool, settings::SITE_STATE))
+        .await
+        .map_err(Exit::Failed)?;
     println!();
     println!(
         "{}",
@@ -155,10 +161,14 @@ pub async fn run() -> Result<(), Exit> {
             &[("value", site_state(state.as_deref()))]
         )
     );
-    let timezone = settings::get_text(&pool, settings::SITE_TIMEZONE)
-        .await?
+    let timezone = limited(settings::get_text(&pool, settings::SITE_TIMEZONE))
+        .await
+        .map_err(Exit::Failed)?
         .unwrap_or_else(|| t("value-none"));
-    if settings::timezone_pending(&pool).await? {
+    if limited(settings::timezone_pending(&pool))
+        .await
+        .map_err(Exit::Failed)?
+    {
         println!("{}", tr("status-timezone-pending", &[("value", timezone)]));
     } else {
         println!("{}", tr("status-timezone", &[("value", timezone)]));
@@ -180,7 +190,9 @@ pub async fn run() -> Result<(), Exit> {
             None
         }
     };
-    let unreadable = two_factor::unreadable_seeds(&pool, key.as_ref()).await?;
+    let unreadable = limited(two_factor::unreadable_seeds(&pool, key.as_ref()))
+        .await
+        .map_err(Exit::Failed)?;
     if unreadable > 0 {
         println!(
             "{}",
@@ -191,15 +203,24 @@ pub async fn run() -> Result<(), Exit> {
             ))
         );
     }
-    Ok(())
+    overview::show(&pool, false).await
 }
 
-fn warning(message: String) -> String {
+async fn limited<T>(query: impl Future<Output = sqlx::Result<T>>) -> Result<T, String> {
+    match timeout(LIMIT, query).await {
+        Ok(result) => result.map_err(|err| query_error(&err)),
+        Err(_) => Err(t("db-error-timeout")),
+    }
+}
+
+pub fn warning(message: String) -> String {
     tr("warning-line", &[("message", message)])
 }
 
 async fn accounts(pool: &PgPool) -> Result<(), Exit> {
-    let accounts = mfa::required_accounts(pool, OffsetDateTime::now_utc()).await?;
+    let accounts = limited(mfa::required_accounts(pool, OffsetDateTime::now_utc()))
+        .await
+        .map_err(Exit::Failed)?;
     println!();
     for line in account_lines(&accounts) {
         println!("{line}");
@@ -277,19 +298,21 @@ fn account_line(account: &RequiredAccount) -> String {
         ),
         None => account.display_name.clone(),
     };
+    let marks = marks();
+    let args = |mark: &str| [("mark", mark.to_string()), ("account", who.clone())];
     match account.state {
-        State::Enabled => tr("status-account-enabled", &[("account", who)]),
+        State::Enabled => tr("status-account-enabled", &args(marks.good)),
         State::Grace { days_left } => tr_count(
             "status-account-grace",
             i64::from(days_left),
-            &[("account", who)],
+            &args(marks.neutral),
         ),
-        State::Overdue => tr("status-account-overdue", &[("account", who)]),
+        State::Overdue => tr("status-account-overdue", &args(marks.bad)),
         State::NotRequired => who,
     }
 }
 
-fn count(value: usize) -> i64 {
+pub fn count(value: usize) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
@@ -424,11 +447,11 @@ mod tests {
         assert_eq!(lines[0], "Super administradores activos: 2");
         assert_eq!(
             lines[1],
-            "  ✔ Ana (ana@uce.edu.ec): verificación en dos pasos activa"
+            "  + Ana (ana@uce.edu.ec): verificación en dos pasos activa"
         );
         assert_eq!(
             lines[2],
-            "  · Luis (luis@uce.edu.ec): en días de gracia, le queda 1 día"
+            "  - Luis (luis@uce.edu.ec): en días de gracia, le queda 1 día"
         );
         assert_eq!(
             lines[3],
@@ -436,7 +459,7 @@ mod tests {
         );
         assert_eq!(
             lines[4],
-            "  ✖ Persona1 (persona1@uce.edu.ec): sin verificación en dos pasos y con los días de gracia vencidos"
+            "  x Persona1 (persona1@uce.edu.ec): sin verificación en dos pasos y con los días de gracia vencidos"
         );
         assert!(lines[13].contains("Persona10"), "{lines:#?}");
         assert_eq!(lines[14], "  y 2 más");
@@ -464,6 +487,15 @@ mod tests {
                 "Verificación en dos pasos obligatoria: ninguna cuenta la necesita",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn a_query_without_an_answer_ends_with_a_clear_message() {
+        let query = std::future::pending::<sqlx::Result<()>>();
+
+        let found = timeout(4 * LIMIT, limited(query)).await.expect("it hung");
+
+        assert_eq!(found, Err("PostgreSQL no respondió a tiempo.".to_string()));
     }
 
     #[test]
