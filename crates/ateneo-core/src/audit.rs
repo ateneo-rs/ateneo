@@ -27,6 +27,8 @@ pub const USER_DISABLE: &str = "user.disable";
 pub const USER_ENABLE: &str = "user.enable";
 pub const ADMIN_CREATE: &str = "admin.create";
 pub const ADMIN_RESET: &str = "admin.reset";
+pub const MODULE_ENABLE: &str = "module.enable";
+pub const MODULE_DISABLE: &str = "module.disable";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Actor {

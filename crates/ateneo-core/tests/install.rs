@@ -6,6 +6,7 @@
 use ateneo_core::auth::admin::{self, Account, NewAdmin};
 use ateneo_core::auth::password::Password;
 use ateneo_core::install::{self, DatabaseSource, Install, Saved};
+use ateneo_core::module::Registry;
 use ateneo_core::settings;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -26,7 +27,16 @@ fn answers() -> Install {
 }
 
 async fn save(pool: &PgPool, answers: &Install) -> sqlx::Result<Saved> {
-    install::save(pool, answers, None, OffsetDateTime::now_utc()).await
+    save_with(pool, answers, None).await
+}
+
+async fn save_with(
+    pool: &PgPool,
+    answers: &Install,
+    admin: Option<&Account>,
+) -> sqlx::Result<Saved> {
+    let now = OffsetDateTime::now_utc();
+    install::save(pool, answers, admin, &Registry::default(), now).await
 }
 
 async fn account(email: &str) -> Account {
@@ -156,9 +166,7 @@ async fn save_with_an_account_creates_the_super_admin_and_leaves_fresh(pool: PgP
     ateneo_core::db::migrate(&pool).await.unwrap();
     let account = account("admin@demo.edu.ec").await;
 
-    let saved = install::save(&pool, &answers(), Some(&account), OffsetDateTime::now_utc())
-        .await
-        .unwrap();
+    let saved = save_with(&pool, &answers(), Some(&account)).await.unwrap();
 
     let Saved::WithAdmin { user_id } = saved else {
         panic!("expected an account, got {saved:?}");
@@ -196,9 +204,7 @@ async fn a_taken_email_rolls_back_the_whole_install(pool: PgPool) {
     other.timezone = "UTC".into();
     let second = account("ADMIN@demo.edu.ec").await;
 
-    let saved = install::save(&pool, &other, Some(&second), OffsetDateTime::now_utc())
-        .await
-        .unwrap();
+    let saved = save_with(&pool, &other, Some(&second)).await.unwrap();
 
     assert_eq!(saved, Saved::EmailTaken);
     assert_eq!(

@@ -29,6 +29,10 @@ const CLAIM_SQL: &str = "UPDATE jobs \
      WHERE id = ( \
          SELECT id FROM jobs \
          WHERE status = 'queued' AND locked_at IS NULL AND run_at <= $3 AND kind = ANY($2) \
+             AND (split_part(kind, '.', 1) <> 'module' OR EXISTS ( \
+                 SELECT 1 FROM modules \
+                 WHERE module_id = split_part(kind, '.', 2) AND enabled \
+             )) \
          ORDER BY run_at, id \
          LIMIT 1 \
          FOR UPDATE SKIP LOCKED \

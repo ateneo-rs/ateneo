@@ -14,6 +14,7 @@ use super::{Answers, Database};
 use crate::admin;
 use crate::exit::{Exit, Prompt, config_error, db_error, query_error};
 use crate::i18n::{t, tr};
+use crate::modules;
 use crate::prompt;
 
 pub(super) fn summary(answers: &Answers, path: &Path) -> String {
@@ -108,6 +109,7 @@ async fn save(pool: &PgPool, answers: &Answers) -> sqlx::Result<Saved> {
             timezone_pending: answers.timezone_pending,
         },
         answers.admin.as_ref(),
+        &modules::registry(),
         OffsetDateTime::now_utc(),
     )
     .await

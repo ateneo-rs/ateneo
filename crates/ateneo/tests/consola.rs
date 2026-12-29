@@ -14,6 +14,7 @@ use ateneo_core::auth::hashing::{self, Verification};
 use ateneo_core::auth::password::Password;
 use ateneo_core::config::NewConfig;
 use ateneo_core::install::{self, DatabaseSource, Install};
+use ateneo_core::module::Registry;
 use portable_pty::{Child, CommandBuilder, ExitStatus, PtySize};
 use sqlx::PgPool;
 use sqlx::types::time::OffsetDateTime;
@@ -377,7 +378,8 @@ async fn installed_site(pool: &PgPool, first_admin: Option<&str>) -> String {
         }
         None => None,
     };
-    install::save(pool, &answers, account.as_ref(), OffsetDateTime::now_utc())
+    let now = OffsetDateTime::now_utc();
+    install::save(pool, &answers, account.as_ref(), &Registry::default(), now)
         .await
         .unwrap();
     NewConfig {

@@ -8,6 +8,7 @@ use sqlx::types::time::OffsetDateTime;
 
 use crate::audit::{self, Entry};
 use crate::auth::admin::{self, Account, Outcome};
+use crate::module::{Arrival, Registry};
 use crate::settings::{self, SiteState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,9 +48,15 @@ pub async fn save(
     pool: &PgPool,
     install: &Install,
     admin: Option<&Account>,
+    modules: &Registry,
     now: OffsetDateTime,
 ) -> sqlx::Result<Saved> {
     let mut tx = pool.begin().await?;
+    let arrival = match settings::get_text(&mut *tx, settings::SITE_STATE).await? {
+        None => Arrival::NewInstall,
+        Some(_) => Arrival::Update,
+    };
+    modules.store_new(&mut *tx, arrival, now).await?;
     settings::set(
         &mut *tx,
         settings::SITE_LANGUAGE,

@@ -122,6 +122,7 @@ impl Registered {
     }
 }
 
+#[derive(Default)]
 pub struct Registry {
     modules: Vec<Registered>,
 }

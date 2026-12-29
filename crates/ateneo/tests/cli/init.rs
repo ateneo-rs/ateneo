@@ -8,6 +8,7 @@ use std::process::Output;
 use ateneo_core::auth::admin;
 use ateneo_core::auth::hashing::{self, Verification};
 use ateneo_core::auth::password::Password;
+use ateneo_core::module::Registry;
 use sqlx::PgPool;
 use sqlx::types::time::OffsetDateTime;
 
@@ -420,7 +421,8 @@ async fn automatic_init_with_a_taken_email_writes_no_file(pool: PgPool) {
         .await
         .unwrap()
         .unwrap();
-    ateneo_core::install::save(&pool, &answers, Some(&first), OffsetDateTime::now_utc())
+    let now = OffsetDateTime::now_utc();
+    ateneo_core::install::save(&pool, &answers, Some(&first), &Registry::default(), now)
         .await
         .unwrap();
     let path = temp_path("init-auto-taken");

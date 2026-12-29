@@ -109,7 +109,7 @@ Clave primaria: `(file_id, page, source)`.
 | Columna | Tipo | Detalle |
 |---|---|---|
 | `id` | identificador | |
-| `kind` | texto | Por ejemplo `text.extract`, `search.index` |
+| `kind` | texto | Por ejemplo `text.extract`, `search.index`; las de un módulo, `module.<id>.<tarea>` |
 | `payload` | JSONB | Datos de la tarea |
 | `run_at` | fecha y hora | Desde cuándo puede ejecutarse |
 | `attempts` | entero | Intentos hechos |
@@ -150,6 +150,9 @@ Desde que un módulo tiene fila, solo vale lo guardado. La fila se crea así:
 
 - **Instalación nueva:** `ateneo init` guarda cada módulo con el estado que declara.
 - **Instalación que ya existe:** un módulo que llega con una actualización se guarda apagado al arrancar, aunque declare que viene encendido.
+- **Cómo se distinguen:** `ateneo init` guarda los módulos en la misma transacción que el resto de la instalación. Si `site.state` todavía no existe, la instalación es nueva; si ya existe, vale como una actualización. Ninguno de los dos casos cambia una fila que ya está.
+- **Módulo sin fila:** cuenta como apagado.
+- **Fila de un módulo que ya no está en el programa:** se conserva y no cuenta. No se puede encender ni apagar (`unknown_module`), y si el módulo vuelve, vale lo guardado.
 
 Así una actualización nunca enciende nada sin que alguien lo decida: ni un módulo nuevo, por ejemplo el OCR, que usa mucho procesador, ni uno que cambia lo que declara. Tampoco apaga uno que ya estaba en uso.
 
@@ -1307,8 +1310,14 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Ajustes:** `settings_schema` es una lista fija: interruptor, número, texto, opción o secreto, cada uno con su clave, su nombre y su ayuda. Un secreto no puede tener valor por defecto ni ser el destino de una conexión. Todo lo que muestre o registre ajustes pasa por `module::visible`, que cambia los secretos por `[REDACTED]` y quita lo que no está declarado. En este paso no se guarda ningún ajuste: llega en el paso 7, con el panel, y los secretos se guardarán cifrados.
 - **Salud:** cada módulo responde bien, aviso o falla, los dos últimos con un código fijo; si devuelve algo que parece un texto, se cambia por `invalid_code`. Todos se revisan a la vez, cada uno en su propio hilo, con un límite de 5 segundos para el conjunto. El que no responde queda como `timeout` y el que tiene un `panic`, como `panic`, sin afectar a los demás. Una revisión que ocupa el procesador sin parar no se puede cortar: su hilo sigue hasta que termine.
 - **Encendido por defecto:** cada módulo lo declara en `info`, y solo cuenta en una instalación nueva. En una que ya existe, todo módulo que llega con una actualización entra apagado, para que actualizar nunca encienda nada, por ejemplo el OCR, que usa mucho procesador (ver `modules`). Vienen encendidos solo Estadísticas y OCR: el núcleo tiene la lista fija de los ids que pueden (`stats` y `ocr`) y rechaza cualquier otro. El registro también rechaza un módulo encendido por defecto que se conecte afuera o que dependa de uno apagado por defecto.
-- **Activar:** pide `modules.manage`. Si falta activar una dependencia, no se activa y dice cuál. Si el módulo se conecta afuera, el núcleo exige la confirmación, no solo el panel.
-- **Desactivar:** pide `modules.manage`. Si otro módulo activo lo necesita, no se desactiva y dice cuáles lo usan. Sus tablas y datos se quedan, y sus tareas esperan sin ejecutarse.
+- **Activar:** pide `modules.manage`. Si falta activar una dependencia, no se activa y dice cuál. Si el módulo se conecta afuera, el núcleo exige la confirmación, no solo el panel. Después aplica sus migraciones; si una falla, el módulo queda apagado.
+- **Desactivar:** pide `modules.manage`. Si otro módulo activo lo necesita, no se desactiva y dice cuáles lo usan. Sus tablas y datos se quedan. Las tareas en marcha terminan; las que esperan se quedan en la cola, sin gastar intentos, hasta que se vuelva a activar.
+- **Dos personas a la vez:** un candado de PostgreSQL deja guardar un cambio a la vez. No se mantiene durante las migraciones, que pueden tardar minutos: al terminar, Ateneo vuelve a comprobar la sesión, el permiso y las dependencias antes de guardar. Si algo cambió, el módulo queda apagado; las tablas ya creadas se quedan y no estorban.
+- **Dependencia nueva en una actualización:** si un módulo activo pasa a necesitar uno que está apagado, deja de contar como activo y espera. Al activar lo que le falta, se aplican también sus migraciones y vuelve a funcionar.
+- **Errores al activar o desactivar:** `invalid_session`, `missing_permission`, `two_factor_required`, `unknown_module`, `missing_dependencies`, `needed_by`, `confirmation_required`, los de las migraciones e `internal_error`. Solo llevan ids de módulos y números de migración.
+- **Sin comando de consola:** los módulos se activan desde el panel, en el paso 7. La consola queda para lo que podría dejar a todos sin acceso.
+- **Pendiente del paso 7, módulos:** al arrancar, el servidor debe guardar los módulos nuevos con `Registry::store_new`, aplicar las migraciones de los activos y no ejecutar las tareas de un módulo que espera una dependencia.
+- **Pendiente antes del primer módulo que se conecte afuera:** si una actualización agrega una conexión externa a un módulo ya activo, hay que volver a pedir la confirmación.
 - **`modules.manage` es un permiso sensible:** activar un módulo puede abrir conexiones externas. Quien lo tenga necesita la verificación en dos pasos, con los mismos 7 días de gracia, y su sesión se cierra a los 15 minutos sin uso.
 
 ### Migraciones de los módulos
@@ -1329,7 +1338,8 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 ### Registro de auditoría
 
 - `module.enable` y `module.disable`, con el id del módulo y, si se conecta afuera, que se confirmó.
-- `authz.denied` cuando falta `modules.manage`.
+- `authz.denied` cuando falta `modules.manage` o la verificación en dos pasos, sin el id que se pidió.
+- Un intento que no cambia nada no se registra: si ya estaba así, si falta una dependencia o la confirmación, o si falla una migración.
 - Las tareas no van a `audit_log`: su resultado queda en `jobs`.
 
 ### Controles ASVS 5.0.0 del paso 4

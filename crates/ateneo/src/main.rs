@@ -7,6 +7,7 @@ mod config_cmd;
 mod exit;
 mod i18n;
 mod init;
+mod modules;
 mod prompt;
 mod status;
 mod terminal;

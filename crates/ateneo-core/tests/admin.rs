@@ -17,6 +17,7 @@ use ateneo_core::auth::policy::Problem;
 use ateneo_core::auth::session::Client;
 use ateneo_core::auth::{authz, mfa};
 use ateneo_core::install::{self, DatabaseSource, Install};
+use ateneo_core::module::Registry;
 use ateneo_core::settings;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -41,7 +42,9 @@ async fn installed(pool: &PgPool) {
         timezone: "America/Guayaquil".into(),
         timezone_pending: false,
     };
-    install::save(pool, &answers, None, now()).await.unwrap();
+    install::save(pool, &answers, None, &Registry::default(), now())
+        .await
+        .unwrap();
 }
 
 async fn prepare(name: &str, email: &str, password: &str) -> Result<Account, Invalid> {

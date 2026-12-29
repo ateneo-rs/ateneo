@@ -14,6 +14,7 @@ use std::process::{Command, Output, Stdio};
 
 use ateneo_core::auth::admin::{NewAdmin, Outcome};
 use ateneo_core::auth::password::Password;
+use ateneo_core::module::Registry;
 use serde_json::json;
 use sqlx::PgPool;
 use sqlx::types::Uuid;
@@ -114,7 +115,8 @@ async fn site_installed(pool: &PgPool, name: &str) -> PathBuf {
         timezone: "UTC".into(),
         timezone_pending: false,
     };
-    ateneo_core::install::save(pool, &answers, None, OffsetDateTime::now_utc())
+    let now = OffsetDateTime::now_utc();
+    ateneo_core::install::save(pool, &answers, None, &Registry::default(), now)
         .await
         .unwrap();
     path
