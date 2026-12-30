@@ -40,7 +40,7 @@ ateneo/
 │   │   ├── .sqlx/          consultas preparadas para compilar sin base
 │   │   └── src/
 │   │       ├── config/     ateneo.toml y tabla settings
-│   │       ├── db/         conexión, migraciones y module_migrations
+│   │       ├── db/         conexión y migraciones centrales
 │   │       ├── auth/       usuarios, sesiones, roles, permisos y 2FA
 │   │       ├── ark/        generación, validación y resolución de ARK
 │   │       ├── jobs/       cola de tareas y trabajadores
@@ -49,7 +49,7 @@ ateneo/
 │   │       ├── items/      obras, colaboradores, revisiones y archivos
 │   │       ├── search/     índice Tantivy
 │   │       ├── backup/     ateneo backup now
-│   │       └── module/     trait Module, registro de módulos y health
+│   │       └── module/     trait Module, registro, estado, migraciones y salud de los módulos
 │   └── ateneo-mod-ai/      módulo de IA (vacío en la 0.1)
 └── panel/                  React + MUI con Vite
 ```
@@ -122,7 +122,7 @@ Clave primaria: `(file_id, page, source)`.
 
 También lleva `status` (`queued`, `running`, `done` o `failed`), `last_error` y `created_at`, necesarios para la pantalla de la cola.
 
-- Los trabajadores toman tareas con `SELECT … WHERE run_at <= now() AND locked_at IS NULL … FOR UPDATE SKIP LOCKED`, solo de los tipos que saben ejecutar.
+- Los trabajadores toman tareas con `SELECT … WHERE run_at <= now() AND locked_at IS NULL … FOR UPDATE SKIP LOCKED`, solo de los tipos que saben ejecutar y nunca las de un módulo apagado.
 - Al insertar una tarea se hace `pg_notify('ateneo_jobs', …)`; los trabajadores esperan con `LISTEN ateneo_jobs`. Una revisión cada 30 segundos atiende las tareas con `run_at` futuro y recupera las que quedaron bloqueadas por un trabajador caído (`locked_at` de hace más de 5 minutos).
 - Una tarea que falla vuelve a la cola con espera creciente hasta su límite de intentos: 1, 5, 30 y 120 minutos.
 - Las reglas completas están en "Módulos y cola (paso 4)".
@@ -169,7 +169,7 @@ Así una actualización nunca enciende nada sin que alguien lo decida: ni un mó
 - `trait Module` con `id`, `info`, `depends_on`, `settings_schema`, `migrations` y `health` desde el paso 4. `on_event` llega en el paso 6, con los primeros eventos, y `routes` y `admin_menu` en el paso 7, con Axum y el panel.
 - `info` declara el nombre, la explicación que se muestra junto al interruptor, las conexiones externas y si el módulo viene encendido por defecto.
 - Cada área de `ateneo-core` que lo necesita (db, storage, search, jobs, backup) expone su propia revisión de salud, y `module` reúne todas con las de los módulos activos en un único informe.
-- `ateneo status` y el Inicio del panel usan ese mismo informe: base de datos, disco, índice, cola de tareas, último respaldo y módulos.
+- `ateneo status` y el Inicio del panel usan ese mismo informe: base de datos, disco, índice, cola de tareas, último respaldo y módulos. Desde el paso 4, `Registry::overview` reúne la cola y los módulos; cada área se agrega en su paso.
 
 ## Estado del sistema
 
@@ -185,7 +185,7 @@ Todo es solo para ver: Ateneo revisa y avisa, pero nunca cambia nada del servido
 
 ### Quién lo ve
 
-- La página de estado y `ateneo status` en el panel tienen un permiso propio, "Ver estado del sistema". Por defecto solo lo tiene el super administrador, que puede delegarlo a otras personas como los demás permisos.
+- La página de estado y `ateneo status` en el panel tienen un permiso propio, "Ver estado del sistema". Por defecto lo tienen los roles super admin y administrador, y se puede dar a otras personas con un rol propio, como los demás permisos.
 - Nadie más ve versiones, datos del servidor, IP, intentos fallidos ni errores.
 - La ruta pública `/health` solo responde si Ateneo funciona o no, sin ningún detalle (ASVS V8, V13 y V16).
 
@@ -205,7 +205,7 @@ Todo es solo para ver: Ateneo revisa y avisa, pero nunca cambia nada del servido
   | 17 | 2029-11-08 |
   | 18 | 2030-11-14 |
 
-- **Cola de trabajos (paso 4):** trabajos pendientes, fallidos y el más antiguo que sigue atascado.
+- **Cola de trabajos (paso 4):** trabajos pendientes, fallidos y el más antiguo que sigue atascado. Ya está en `ateneo status`, junto con los módulos (ver "La cola y los módulos en `ateneo status`").
 - **Archivos (paso 5):** carpeta de datos, espacio libre e integridad. Una revisión periódica de checksums detecta archivos dañados o faltantes.
 - **Índice de búsqueda (paso 8):** obras indexadas frente a obras existentes, y la última actualización del índice.
 - **OCR:** si está instalado y funciona, cuando está activado.
@@ -1039,6 +1039,7 @@ Estados:
 - **Cumple:** queda hecho en este paso.
 - **Cumple (P7):** el núcleo lo deja listo en este paso y la pantalla llega en el paso 7, donde se vuelve a marcar.
 - **Excepción:** cumple con una excepción documentada.
+- **Paso 7:** todavía no se cumple; llega con el servidor.
 - **No aplica**, o **Pendiente S5**.
 
 | N.º | Nv | Estado | Cómo |
@@ -1122,7 +1123,7 @@ Estados:
 | 16.3.1 | 2 | Cumple | Cada intento en `login_attempts`, con el motivo y el factor; de cada espera, el primer rechazo. En `audit_log`, los aciertos y el comienzo de cada espera |
 | 16.3.2 | 2 | Cumple | `authz.denied` |
 | 16.3.3 | 2 | Cumple | `auth.throttled` |
-| 16.3.4 | 2 | Cumple | Errores de la base al entrar: se anotan y se niega |
+| 16.3.4 | 2 | Paso 7 | Si la base falla al entrar, no se crea la sesión; si falla al comprobar un permiso, se niega (`a_closed_database_denies`, en `roles.rs`). El error no se anota todavía (ver "registro de errores" en "Cola") |
 | 16.4.1 | 2 | Cumple | Consultas con parámetros, nombres sin caracteres de control y salida escapada |
 | 16.4.2 | 2 | Excepción | Disparador "solo agregar"; el dueño de la base puede quitarlo |
 | 16.4.3 | 2 | Pendiente S5 | Envío a un sistema aparte |
@@ -1275,7 +1276,7 @@ Revisadas el 5 de diciembre de 2026 (ver "Revisión de dependencias"):
 
 ## Módulos y cola (paso 4)
 
-Plan aprobado el 27 de diciembre de 2026.
+Plan aprobado el 27 de diciembre de 2026. Hecho el 30 de diciembre de 2026.
 
 ### Alcance del paso 4
 
@@ -1289,7 +1290,7 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Trabajador caído:** el trabajador renueva `locked_at` cada minuto. Tras 5 minutos sin renovarlo, la revisión devuelve la tarea a la cola, o la da por fallida si ya usó todos sus intentos. Un trabajador solo cambia una tarea si `locked_by` sigue siendo suyo y el intento es el mismo; si la perdió, la deja, aunque él mismo la haya vuelto a tomar.
 - **Tareas repetibles:** una tarea puede correr dos veces si el proceso se cae justo al terminar, así que cada una debe poder repetirse sin daño.
 - **Cierre ordenado:** al cerrar, los trabajadores dejan de tomar tareas y esperan hasta 30 segundos a las que están en marcha. Las que no terminan se cancelan y vuelven a la cola sin gastar el intento, porque cerrar Ateneo no es un fallo de la tarea. Si una no responde a la cancelación en 5 segundos, el programa termina igual. Cada consulta de los trabajadores tiene un límite de 5 segundos, para que una base que no responde tampoco impida cerrar.
-- **Tiempo de parada:** en el peor caso, el cierre tarda hasta unos 65 segundos. Quien instale Ateneo debe dar al menos 70 segundos de tiempo de parada; si no, el sistema puede cortar el programa antes de que las tareas vuelvan a la cola. Docker da 10 segundos por defecto, así que hay que subirlo; systemd da 90, que alcanza.
+- **Tiempo de parada:** en el peor caso, el cierre tarda hasta unos 65 segundos. Quien instale Ateneo debe dar al menos 70 segundos de tiempo de parada; si no, el sistema puede cortar el programa antes de que las tareas vuelvan a la cola. Docker da 10 segundos por defecto, así que hay que subirlo; systemd da 90, que alcanza. Se configura en el paso D.
 - **Tareas periódicas:** hay dos, una vez al día. `auth.purge` borra las sesiones y los intentos de inicio de sesión de más de 90 días, y los pasos de verificación (`login_challenges`) ya vencidos. `jobs.purge` borra las tareas viejas. Se programan con `unique_key`, así que nunca hay dos iguales pendientes, aunque haya varios procesos.
 - **Cuándo corren:** al arrancar y en cada revisión, los trabajadores ponen en la cola la tarea periódica que falte, para 24 horas después de que terminó la última, bien o mal. Si nunca corrió, o si ya pasó más de un día, corre enseguida. Tras varios días apagado, corre una sola vez.
 - **Borrado por partes:** las tareas periódicas borran de 1000 en 1000 filas, cada parte en su propia transacción. Las filas que otro proceso tiene bloqueadas se saltan y quedan para la vez siguiente. Repetir el borrado no hace daño.
@@ -1298,7 +1299,8 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Conservación:** las completadas se borran a los 7 días y las fallidas a los 90, contados desde que terminaron. Las que esperan o están en marcha no se borran nunca.
 - **Datos sensibles:** `payload` lleva solo identificadores, y `last_error` un código fijo, nunca el texto del error. Si una tarea devuelve algo que parece un texto, se guarda `invalid_error`. Ninguno guarda contraseñas, tokens, correos ni IP. `last_error` se conserva aunque un intento posterior termine bien.
 - **Pendiente del paso 7, tareas periódicas:** hasta que haya un servidor, nadie las ejecuta. El servidor debe iniciar los trabajadores con `Workers::maintenance` y cerrarlos con `Running::stop`, y en ese mismo cambio se quita el borrado que hoy hace el inicio de sesión.
-- **Pendiente del paso 7, mensajes de `panic`:** Rust escribe el mensaje de un `panic` en la salida de errores del programa. Ese mensaje no se guarda en `jobs`, pero hay que evitar que llegue a los registros con datos personales.
+- **Pendiente del paso 7, mensajes de `panic`:** Rust escribe el mensaje de un `panic` en la salida de errores del programa. Ese mensaje no se guarda en `jobs`, pero hay que evitar que llegue a los registros con datos personales. Vale también para la revisión de salud de los módulos.
+- **Pendiente del paso 7, registro de errores:** el fallo de una tarea queda en `jobs`, pero nada anota los demás errores inesperados: un fallo de la base al iniciar sesión, al comprobar un permiso o mientras trabaja la cola, y un `internal_error` o una migración que falla al activar un módulo, que solo ve quien lo pidió. El servidor debe escribirlos en su registro con códigos fijos, sin datos personales.
 - **Pendiente del paso 7, salud de los módulos:** cada revisión abre un hilo por módulo, y el de una revisión trabada no se puede cortar. Cuando el servidor revise la salud de forma periódica, no debe lanzar otra revisión de un módulo mientras la anterior siga en curso; ese módulo queda como `timeout`. Así un módulo trabado no acumula hilos.
 
 ### Módulos
@@ -1316,13 +1318,14 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Dependencia nueva en una actualización:** si un módulo activo pasa a necesitar uno que está apagado, deja de contar como activo y espera. Al activar lo que le falta, se aplican también sus migraciones y vuelve a funcionar.
 - **Errores al activar o desactivar:** `invalid_session`, `missing_permission`, `two_factor_required`, `unknown_module`, `missing_dependencies`, `needed_by`, `confirmation_required`, los de las migraciones e `internal_error`. Solo llevan ids de módulos y números de migración.
 - **Sin comando de consola:** los módulos se activan desde el panel, en el paso 7. La consola queda para lo que podría dejar a todos sin acceso.
-- **Pendiente del paso 7, módulos:** al arrancar, el servidor debe guardar los módulos nuevos con `Registry::store_new`, aplicar las migraciones de los activos y no ejecutar las tareas de un módulo que espera una dependencia.
-- **Pendiente antes del primer módulo que se conecte afuera:** si una actualización agrega una conexión externa a un módulo ya activo, hay que volver a pedir la confirmación.
+- **Pendiente del paso 7, módulos:** al arrancar, el servidor debe guardar los módulos nuevos con `Registry::store_new`, aplicar las migraciones de los activos y no ejecutar las tareas de un módulo que espera una dependencia. Hoy la cola solo deja esperando las de un módulo apagado. Si cambió la suma de una migración ya aplicada, el arranque se detiene; falta decidir qué hace con los demás errores de migración.
+- **Pendiente del paso 7, pantalla de módulos:** el interruptor de cada módulo con su explicación al lado, la confirmación antes de activar uno que se conecta afuera, y guardar los ajustes, con los secretos cifrados.
+- **Pendiente antes del primer módulo que se conecte afuera:** si una actualización agrega una conexión externa a un módulo ya activo, hay que volver a pedir la confirmación. Hoy solo se guarda que se confirmó, no qué conexiones, así que también hay que guardar cuáles.
 - **`modules.manage` es un permiso sensible:** activar un módulo puede abrir conexiones externas. Quien lo tenga necesita la verificación en dos pasos, con los mismos 7 días de gracia, y su sesión se cierra a los 15 minutos sin uso.
 
 ### Migraciones de los módulos
 
-- **Cuándo:** al activar un módulo y al arrancar, solo las de los módulos activos. Las dos usan la misma función, `Registry::migrate`: el commit 8 la llama al activar, y el servidor, al arrancar, en el paso 7.
+- **Cuándo:** al activar un módulo y al arrancar, solo las de los módulos activos. Las dos usan la misma función, `Registry::migrate`: `Registry::enable` ya la llama al activar, y el servidor la llamará al arrancar, en el paso 7.
 - **Números:** 1, 2, 3…, sin saltos ni repetidos; si no, el registro rechaza el módulo con `invalid_migrations`. Así nunca aparece una migración nueva antes de una ya aplicada.
 - **Orden:** primero las de los módulos de los que depende. Si una dependencia no está activa, no se aplica ninguna (`dependency_disabled`).
 - **Revisión previa:** antes de aplicar nada, se comparan las sumas de todas las ya aplicadas. Si una cambió (`changed_migration`), o la base tiene una que este programa no conoce (`unknown_migration`, por ejemplo al volver a una versión anterior), no se aplica ninguna. Los saltos CRLF se pasan a LF antes de sumar y de ejecutar.
@@ -1351,7 +1354,7 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Símbolos:** `✔`, `✖` y `·` solo en el modo completo. En ASCII, sencillo y sin terminal, `+`, `x` y `-`, en todo `ateneo status`.
 - **Sin JSON:** nadie lo usa todavía, y publicar un formato obliga a mantenerlo. El panel usa el informe del núcleo, no la salida del comando.
 - **Quién lo ve:** quien pueda ejecutar comandos en el servidor y leer `ateneo.toml`, que ya guarda la contraseña de la base. Por eso no pide sesión ni deja registro.
-- **Pendiente del paso 7, informe:** en el panel, este informe pide el permiso "Ver estado del sistema". Mientras no haya un servidor nadie ejecuta las tareas, así que una lista desde hace días no es un fallo y no da aviso.
+- **Pendiente del paso 7, informe:** en el panel, este informe pide el permiso "Ver estado del sistema" (`system.status.view`). `Registry::overview` no lo comprueba, porque la consola no tiene sesión: debe hacerlo el servidor antes de llamarla. Mientras no haya un servidor nadie ejecuta las tareas, así que una lista desde hace días no es un fallo y no da aviso.
 
 ### Registro de auditoría
 
@@ -1362,33 +1365,35 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 
 ### Controles ASVS 5.0.0 del paso 4
 
-Los textos salen de la misma fuente que los del paso 3. Aquí van todos los controles de nivel 1 y 2 de V13, y los de V8 y V16 que este paso amplía; los demás siguen como en "Controles ASVS 5.0.0". La columna "Meta" es lo que se busca: al cerrar el paso se cambia por el estado real, con la prueba o el archivo que lo demuestra.
+Los textos salen de la misma fuente que los del paso 3. Aquí van todos los controles de nivel 1 y 2 de V13, y los de V8 y V16 que este paso amplía; los demás siguen como en "Controles ASVS 5.0.0". La columna "Estado" es la del cierre del paso, el 30 de diciembre de 2026, y "Cómo" dice qué prueba o archivo lo demuestra. Las pruebas están en `crates/ateneo-core/tests/`, salvo que se diga otra cosa.
 
-| N.º | Nv | Meta | Cómo |
+Estados: los de "Controles ASVS 5.0.0" y, además, **Paso D**, para lo que llega con los paquetes.
+
+| N.º | Nv | Estado | Cómo |
 |---|---|---|---|
 | 8.1.1 | 1 | Cumple | Reglas de activar y desactivar en "Módulos" |
-| 8.2.1 | 1 | Cumple | Activar y desactivar comprueban `modules.manage` |
-| 8.3.1 | 1 | Cumple | El permiso, las dependencias y la confirmación se comprueban en el núcleo |
-| 13.1.1 | 2 | Cumple | El núcleo solo se conecta a PostgreSQL; cada módulo declara sus conexiones en `info` |
+| 8.2.1 | 1 | Cumple | Activar y desactivar comprueban `modules.manage`: `the_permission_is_checked_in_the_core` y `two_step_verification_and_a_live_session_are_required`, en `module_state.rs` |
+| 8.3.1 | 1 | Cumple | El permiso, las dependencias y la confirmación se comprueban en el núcleo (`src/module/state.rs`): la primera prueba de 8.2.1, `every_missing_dependency_is_named` y `a_module_that_connects_outside_needs_a_confirmation`, en `module_state.rs` |
+| 13.1.1 | 2 | Cumple | El núcleo solo se conecta a PostgreSQL. Cada módulo declara sus conexiones en `info`: `connections_say_where_they_go`, en `modules.rs` |
 | 13.2.1 | 2 | Pendiente S5 | PostgreSQL pide autenticación, pero la contraseña de `ateneo.toml` es fija |
 | 13.2.2 | 2 | Pendiente S5 | Explicar en el manual una cuenta de PostgreSQL propia y sin superusuario |
-| 13.2.3 | 2 | Cumple | Comprobar que Ateneo no trae ni propone una contraseña de la base |
-| 13.2.4 | 2 | Cumple | Las conexiones declaradas en `info` son la lista permitida; se vuelve a marcar con el primer módulo que se conecte afuera |
+| 13.2.3 | 2 | Cumple | El programa no trae ninguna contraseña de la base: `init` la pide (`crates/ateneo/src/init/server.rs`) y `ateneo.example.toml` solo lleva un texto de ejemplo que hay que cambiar. `compose.dev.yml` sí trae una, pero es solo para desarrollo y escucha en `127.0.0.1` |
+| 13.2.4 | 2 | Cumple | Las conexiones declaradas en `info` son la lista permitida, y hoy está vacía: el programa no trae ningún módulo (`crates/ateneo/src/modules.rs`). Se vuelve a marcar con el primer módulo que se conecte afuera |
 | 13.2.5 | 2 | Paso 7 | Llega con el servidor web |
 | 13.3.1 | 2 | Pendiente S5 | Los secretos están en `ateneo.toml`, fuera del código y con permisos restringidos, sin un gestor de secretos |
-| 13.3.2 | 2 | Cumple | Permisos de `ateneo.toml` (paso A6); los módulos no reciben la clave de cifrado |
+| 13.3.2 | 2 | Cumple | Permisos de `ateneo.toml` (paso A6): `create_new_and_replace_are_private`, en `config_file.rs`, y `replace_makes_an_inherited_file_private`, en `src/config/acl.rs`. `trait Module` (`src/module/mod.rs`) no entrega la clave de cifrado a los módulos |
 | 13.4.1 | 1 | Paso D | Los paquetes no llevan `.git` |
 | 13.4.2 | 2 | Paso 7 | Llega con el servidor web |
 | 13.4.3 | 2 | Paso 7 | Llega con el servidor web |
 | 13.4.4 | 2 | Paso 7 | Llega con el servidor web |
 | 13.4.5 | 2 | Paso 7 | `/health` sin detalles, en "Quién lo ve" |
-| 16.1.1 | 2 | Cumple | "Registro de auditoría" y "Conservación" |
-| 16.2.5 | 2 | Cumple | `payload` solo con identificadores y `last_error` con códigos fijos |
-| 16.3.2 | 2 | Cumple | `authz.denied` |
-| 16.3.3 | 2 | Cumple | `module.enable` y `module.disable` |
-| 16.3.4 | 2 | Cumple | Cada fallo de una tarea queda en `jobs`, también un `panic` |
-| 16.5.2 | 2 | Cumple | Si la base se corta, los trabajadores esperan y vuelven a conectarse |
-| 16.5.3 | 2 | Cumple | Si falla una migración o la comprobación del permiso, el módulo no se activa |
+| 16.1.1 | 2 | Cumple | "Registro de auditoría" y, en "Cola", "Conservación" |
+| 16.2.5 | 2 | Cumple | `last_error` solo guarda códigos fijos: `errors_and_panics_are_saved_and_the_workers_continue`, en `workers.rs`. El informe no muestra `payload` ni `last_error`: `the_payload_and_the_last_error_are_never_reported`, en `overview.rs`. Que `payload` lleve solo identificadores se cuida al revisar cada tarea; las dos que hay no llevan datos |
+| 16.3.2 | 2 | Cumple | `authz.denied`: las dos pruebas de 8.2.1 |
+| 16.3.3 | 2 | Cumple | `module.enable` y `module.disable`: `enabling_creates_the_tables_and_is_audited` y `disabling_keeps_the_data_and_names_who_needs_it`, en `module_state.rs` |
+| 16.3.4 | 2 | Paso 7 | Cada fallo de una tarea ya queda en `jobs`, también un `panic`: `errors_and_panics_are_saved_and_the_workers_continue`, en `workers.rs`. Los demás errores inesperados no se anotan todavía (ver "registro de errores" en "Cola") |
+| 16.5.2 | 2 | Cumple | Si la base se corta, los trabajadores esperan y vuelven a conectarse: `the_workers_reconnect_after_losing_the_database`, `the_workers_listen_again_after_a_long_outage` y `a_result_is_saved_when_the_database_returns`, en `workers.rs` |
+| 16.5.3 | 2 | Cumple | Si falla una migración o la comprobación del permiso, el módulo no se activa: `a_failed_migration_leaves_the_module_off`, `everything_is_checked_again_after_the_migrations` y `refusals_only_show_fixed_codes`, en `module_state.rs` |
 
 ### Dependencias del paso 4
 
@@ -1412,7 +1417,12 @@ tracing queda para el paso 7, cuando haya un proceso que escriba registros.
 7. `feat(module): run the migrations of each module`
 8. `feat(module): enable and disable modules`
 9. `feat(status): report the queue and the modules`
-10. `docs(architecture): mark step 4 as done`, después del CI en verde.
+10. `docs(architecture): mark step 4 as done`, con el CI de los anteriores en verde.
+
+Entre el 9 y el 10 van dos arreglos en commits propios:
+
+- `test(module): close the connections of the frozen server test`, para una prueba del commit 7 que pasaba, pero dejaba abierta una conexión y su base temporal sin borrar;
+- `fix(config): remove the default password from the example file`, para cumplir el control 13.2.3.
 
 ## Riesgos por plataforma
 
@@ -1464,8 +1474,8 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente. Desde el
 | A6 | Permisos de `ateneo.toml` en Windows | Hecho: ACL protegida con control total solo para el usuario actual, SYSTEM y Administradores; error en discos sin permisos; aviso en `status` con el comando para arreglarlo, también en Linux y macOS (ver "Permisos de `ateneo.toml`") |
 | S1 | `SECURITY.md` | Hecho: `SECURITY.md` publicado, con el reporte privado de vulnerabilidades activado en GitHub y las versiones con arreglos (ver "Seguridad (etapa S)") |
 | S3 | Fuzzing de la configuración | Hecho: tres objetivos de la configuración (`config_toml`, `config_set` y `database_url`) en el crate `fuzz/`, que corren en el CI en cada push y cada domingo; corpus en la caché del CI; cargo-deny también para `fuzz/`; nightly y cargo-fuzz solo en el CI (ver "S3 · Fuzzing con cargo-fuzz") |
-| 3 | `auth`, con `admin create` y `admin reset` | Hecho: super admin, sesiones, roles y 2FA en el núcleo, con las preguntas del super admin en `init`, `admin create`, `admin reset` y el resumen de cuentas en `status` (hasta `a11fe94`). Cumple sus controles ASVS nivel 2 de V6, V7, V8, V11 y V16 (ver "Controles ASVS 5.0.0"): los "Cumple (P7)" se vuelven a marcar en el paso 7, y 16.4.3 y la rotación de la clave (11.2.2) quedan para S5. Los lints `unwrap_used`, `expect_used`, `indexing_slicing` y los cinco `cast_*` ya están en `deny`, y el grupo `pedantic` en `warn` (ver "Seguridad"). Las contraseñas tienen un tipo propio (ver "Contraseñas en memoria"). Las pruebas de `tests/cli/` comparten la ayuda `super_admin`; la de `mfa_required.rs` (sin empezar los días de gracia) y `add_super_admin` de `consola.rs` (otro programa de prueba) se quedan aparte a propósito. `auth/` está ordenado en `credentials/`, `second_factor/`, `sign_in/` y `access/`; `keys.rs` y `admin.rs` quedan en la raíz, y las rutas públicas no cambian |
-| 4 | `module` y `jobs` | `trait Module`, `module_migrations`, cola con trabajadores |
+| 3 | `auth`, con `admin create` y `admin reset` | Hecho: super admin, sesiones, roles y 2FA en el núcleo, con las preguntas del super admin en `init`, `admin create`, `admin reset` y el resumen de cuentas en `status` (hasta `a11fe94`). Cumple sus controles ASVS nivel 2 de V6, V7, V8, V11 y V16 (ver "Controles ASVS 5.0.0"): los "Cumple (P7)" se vuelven a marcar en el paso 7, 16.3.4 queda para el paso 7, y 16.4.3 y la rotación de la clave (11.2.2) quedan para S5. Los lints `unwrap_used`, `expect_used`, `indexing_slicing` y los cinco `cast_*` ya están en `deny`, y el grupo `pedantic` en `warn` (ver "Seguridad"). Las contraseñas tienen un tipo propio (ver "Contraseñas en memoria"). Las pruebas de `tests/cli/` comparten la ayuda `super_admin`; la de `mfa_required.rs` (sin empezar los días de gracia) y `add_super_admin` de `consola.rs` (otro programa de prueba) se quedan aparte a propósito. `auth/` está ordenado en `credentials/`, `second_factor/`, `sign_in/` y `access/`; `keys.rs` y `admin.rs` quedan en la raíz, y las rutas públicas no cambian |
+| 4 | `module` y `jobs` | Hecho el 30 de diciembre de 2026 (hasta `394c068`): cola con trabajadores y tareas periódicas, `trait Module` con su registro, migraciones de cada módulo, activar y desactivar con `modules.manage`, y la cola y los módulos en `ateneo status`. Controles ASVS nivel 2 de V8, V13 y V16 revisados (ver "Controles ASVS 5.0.0 del paso 4"): 13.2.1, 13.2.2 y 13.3.1 quedan para S5; 13.2.5, 13.4.2 a 13.4.5 y 16.3.4, para el paso 7, y 13.4.1, para el paso D. Nadie ejecuta la cola hasta el paso 7, cuando llega el servidor; lo que falta conectar está en cada "Pendiente del paso 7" de "Módulos y cola (paso 4)" |
 | 5 | `storage` y `text` | Archivos en OCFL y texto de cada página en `file_texts`. Nombres internos seguros, rutas cortas, reintentos y verificación al renombrar, y aviso de rutas largas en `status` |
 | 6 | `items` y `ark` | Obras con su ARK y su resolución |
 | 7 | API y panel | Panel incluido en el binario, depósito desde el panel |
@@ -1476,5 +1486,5 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente. Desde el
 | 11 | `backup now` | Respaldo local sin cifrar con aviso |
 | 12 | `ateneo-mod-ai` | Módulo vacío registrado y visible en Módulos |
 | S5 | Revisión de seguridad antes de publicar la 0.1 | Lista ASVS nivel 2 completa en `docs/asvs-0.1.md`, decisiones pendientes cerradas y decisión sobre la auditoría externa |
-| D | Distribución, antes de publicar la 0.1 | Binarios musl; binario de Windows con manifiesto `longPathAware`; imagen Docker con tzdata, `TZ` y volúmenes con nombre; servicio systemd con `LimitNOFILE` |
+| D | Distribución, antes de publicar la 0.1 | Binarios musl; binario de Windows con manifiesto `longPathAware`; imagen Docker con tzdata, `TZ` y volúmenes con nombre; servicio systemd con `LimitNOFILE`; tiempo de parada de al menos 70 segundos en Docker y systemd |
 | M | Manual de instalación | PGDG en Ubuntu 22.04; política de ejecución para npm; PowerShell normal o Windows Terminal (no ISE ni `Enter-PSSession`); comillas y `curl.exe`; UTF-8 al redirigir la salida; `:Z` con SELinux |
