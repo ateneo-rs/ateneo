@@ -14,6 +14,7 @@ Este documento fija la estructura, las decisiones técnicas y el orden de trabaj
 | Depósito, sitio público, búsqueda (Tantivy) y OAI-PMH | Respaldos programados y cifrados (age), con destinos OpenDAL y "Probar restauración" |
 | ARK para cada obra | Handle anterior, que llega con la importación desde DSpace |
 | `ateneo backup now`: local, sin cifrar, solo para datos de prueba | |
+| `ateneo backup restore`, `ateneo update`, `ateneo export` y `ateneo uninstall` | Exportación cifrada (age) |
 | Módulo de IA vacío (`ateneo-mod-ai`) y texto de cada página de los PDF | |
 
 Como la 0.1 no tiene respaldos programados, el valor por defecto "Respaldos: locales, diarios a las 02:00" se activa en la 0.2.
@@ -27,7 +28,7 @@ ateneo/
 ├── crates/
 │   ├── ateneo/             binario
 │   │   ├── src/
-│   │   │   ├── cli/        init, config, admin, status, backup, reindex
+│   │   │   ├── cli/        init, config, admin, status, backup, export, update, uninstall, reindex
 │   │   │   ├── server/     arranque de Axum y rutas
 │   │   │   ├── api/        API del panel
 │   │   │   ├── site/       sitio público con minijinja
@@ -48,7 +49,8 @@ ateneo/
 │   │       ├── text/       extracción del texto de cada página
 │   │       ├── items/      obras, colaboradores, revisiones y archivos
 │   │       ├── search/     índice Tantivy
-│   │       ├── backup/     ateneo backup now
+│   │       ├── backup/     ateneo backup now y backup restore
+│   │       ├── export/     ateneo export
 │   │       └── module/     trait Module, registro, estado, migraciones y salud de los módulos
 │   └── ateneo-mod-ai/      módulo de IA (vacío en la 0.1)
 └── panel/                  React + MUI con Vite
@@ -162,6 +164,7 @@ Así una actualización nunca enciende nada sin que alguien lo decida: ni un mó
 - **De cada módulo:** `Module::migrations` devuelve una lista fija; el SQL de cada una se carga con `include_str!`. Se aplican en orden, cada una en su transacción, y se registran en `module_migrations`. Se aplican al activar el módulo y, si ya está activado, al arrancar.
 - **Solo tablas `mod_<id>_*`:** antes de confirmar la transacción, Ateneo compara `pg_catalog` y las filas escritas con lo que había al empezar; si cambió algo que no empieza con `mod_<id>_`, deshace la migración y el módulo no se activa.
 - Si el `checksum` de una migración ya aplicada cambia, el arranque se detiene con un error claro.
+- **Desde el paso D, las migraciones de una actualización las aplica solo `ateneo update`**, después de un respaldo verificado. Si el servidor arranca y encuentra migraciones pendientes, centrales o de un módulo activo, no aplica ninguna: se detiene y pide ejecutar `ateneo update`. Hasta ese paso las aplica al arrancar, como dicen los puntos de arriba, porque todavía no hay instalaciones que actualizar. `ateneo init` y activar un módulo las siguen aplicando igual.
 - Las reglas completas están en "Migraciones de los módulos", dentro de "Módulos y cola (paso 4)".
 
 ## Módulos y salud
@@ -242,6 +245,10 @@ Todo es solo para ver: Ateneo revisa y avisa, pero nunca cambia nada del servido
 - **Contenido:** embargos que terminan pronto, obras en "no publicar por ahora" y obras sin archivo.
 - **Inicio de sesión con Microsoft (0.2):** al configurarlo se pide la fecha de vencimiento de la clave secreta de la aplicación en Microsoft Entra (máximo 24 meses), y se muestra con semáforo, porque Entra ID no avisa cuando vence.
 - **Versión nueva de Ateneo y alertas de seguridad de la versión instalada:** apagado por defecto.
+  - **Solo avisa:** muestra la versión nueva y los pasos para actualizar según cómo se instaló. No hay botón de actualizar, porque el programa nuevo lo pone quien administra el servidor (ver "`ateneo update`").
+  - **Cómo se activa:** en Ajustes, con `settings.manage`. Junto al interruptor se explica que Ateneo consulta las versiones publicadas en GitHub, que no envía datos del repositorio y que GitHub ve la IP del servidor. Pide confirmación, como cualquier conexión externa.
+  - **Quién ve el aviso:** quien tiene `system.status.view`.
+  - **Pendiente del paso 7, aviso de versión nueva:** el interruptor, la consulta y el aviso. Es la primera conexión del núcleo a un servicio externo, así que se vuelven a marcar los controles 13.1.1 y 13.2.4 del paso 4, y se justifica la dependencia que haga falta para consultar.
 
 ### Descartado
 
@@ -305,7 +312,146 @@ Se registra en `backups` con `encrypted = false` y en la auditoría.
 
 **Con Docker:** el contenedor de Ateneo no ejecuta comandos en el contenedor `db`, porque eso exigiría montar el socket de Docker. La imagen de Ateneo instala desde el repositorio PGDG los clientes de todas las versiones de PostgreSQL con soporte (`postgresql-client-15` a `-18`, y la 19 si ya salió al publicar). Cada uno queda en `/usr/lib/postgresql/<N>/bin`, donde el paso 2 lo encuentra. El `docker compose` fija `postgres:17`, y si alguien cambia la versión sigue funcionando.
 
-En la 0.1 no hay comando para restaurar; la documentación explica cómo hacerlo con `pg_restore`.
+### `ateneo backup restore`
+
+Decisión aprobada el 30 de diciembre de 2026. Restaura un respaldo de Ateneo, y es lo que usa el paso "volver atrás" de `ateneo update`.
+
+- **Verifica antes de tocar nada:** el SHA-256 de cada parte y que `pg_restore --list` pueda leer `db.dump`. Usa un `pg_restore` de la misma versión mayor que el servidor, buscado igual que `pg_dump`.
+- **Solo en una base vacía:** si tiene alguna tabla, se detiene. La base vacía la crea quien administra el servidor. Su dirección se da en un archivo, nunca en el comando, porque lleva la contraseña.
+- **No borra lo anterior:** la base que estaba en uso queda igual, y la carpeta de datos se conserva con otro nombre. Al terminar, `ateneo.toml` apunta a la base restaurada.
+- **Servidor detenido:** toma el mismo candado que `ateneo update`, en la base nueva y también en la anterior si responde, porque en PostgreSQL cada base tiene sus propios candados.
+- **Confirmación:** muestra de cuándo es el respaldo y con qué versión se hizo, y pide escribir el dominio.
+- **Versión del programa:** la misma del respaldo o una más nueva. Si es más nueva, después hay que ejecutar `ateneo update`.
+- **Necesita el `ateneo.toml` guardado aparte:** sin su clave, las verificaciones en dos pasos no se pueden leer.
+- **Al terminar:** cierra todas las sesiones, para que no revivan las que ya se habían cerrado, lo anota en la auditoría y pide ejecutar `ateneo reindex`.
+- **Pendiente del paso 11, restauración:** `ateneo backup restore` completo, con una prueba que respalde, restaure en otra base y compare.
+
+## `ateneo export`
+
+Decisión aprobada el 30 de diciembre de 2026. Saca toda la información en formatos abiertos, para que ninguna institución quede atrapada en Ateneo.
+
+**No es un respaldo:** el respaldo sirve para restaurar en Ateneo; la exportación sirve para llevar las obras a otro sistema, y Ateneo no se restaura desde ella.
+
+- **Qué contiene:**
+  - los archivos originales de cada obra;
+  - los metadatos en Dublin Core XML, JSON y CSV;
+  - las obras en SAF (Simple Archive Format), el formato que importa DSpace;
+  - todo dentro de un paquete BagIt, con el SHA-256 de cada archivo;
+  - `LEEME.txt`, que explica en palabras simples qué es cada cosa.
+- **Qué no contiene nunca:** hashes de contraseñas, semillas TOTP, códigos de respaldo, sesiones, IP, intentos de inicio de sesión ni los secretos de `ateneo.toml`.
+- **Obras privadas y embargadas:** se incluyen, marcadas como tales y con la fecha en que termina el embargo. Antes de empezar, Ateneo dice cuántas son y avisa que el archivo no se debe publicar tal como sale.
+- **Solo lee:** todas las consultas van en una sola transacción `REPEATABLE READ` de solo lectura, así que la exportación es una foto de un mismo momento. Lo único que se escribe en la base es una línea en la auditoría, aparte, porque saca también lo que no es público.
+- **Si se corta, puede continuar:** la foto anterior ya no existe, así que se toma una nueva. Se conserva lo ya exportado si la obra no cambió y su SHA-256 coincide; lo que cambió se vuelve a exportar y lo que ya no existe se quita.
+- **Espacio y avance:** revisa el espacio en disco antes de empezar y muestra cuántas obras lleva.
+- **Permisos:** el archivo queda solo para su dueño, con las mismas reglas de "Permisos de `ateneo.toml`".
+- **Cifrado opcional:** con age, en la 0.2, junto con los respaldos cifrados. En la 0.1 avisa que el archivo va sin cifrar.
+- **Pendiente del paso 11, exportación:** `ateneo export` completo, menos el cifrado.
+
+## `ateneo update`
+
+Decisión aprobada el 30 de diciembre de 2026.
+
+El programa nuevo lo pone quien administra el servidor, con Docker, npm, cargo o el binario. En la 0.1, `ateneo update` no descarga nada: prepara la base para el programa que ya está puesto. Tampoco cambia la versión de PostgreSQL.
+
+1. **Revisa** la versión instalada y la nueva, las migraciones pendientes, que el servidor esté detenido y que alcance el espacio en disco, también para el respaldo.
+2. **Muestra el plan** y pide confirmación. Con `--check` termina aquí, sin cambiar nada.
+3. **Hace un respaldo y lo verifica:** comprueba el SHA-256 de cada parte y que `pg_restore --list` pueda leer `db.dump`. Si algo falla, no sigue, y no hay opción para saltarse este paso.
+4. **Aplica las migraciones** centrales y después las de los módulos activos.
+5. **Muestra `ateneo status`** y anota la actualización en la auditoría.
+6. **Explica cómo volver atrás:** poner el programa anterior, con su `ateneo.toml` si cambió, y restaurar el respaldo en una base vacía con `ateneo backup restore`. El programa anterior no funciona con la base nueva, porque encuentra migraciones que no conoce. Lo que se haya guardado después del respaldo se pierde.
+
+- **Servidor detenido:** mientras funciona, el servidor mantiene un candado de PostgreSQL. `ateneo update` toma el mismo candado y no lo suelta hasta terminar, así que nunca trabajan los dos a la vez, aunque estén en equipos o contenedores distintos.
+- **Si falla a la mitad:** dice en qué migración paró. Las anteriores quedan aplicadas, esa se deshace, y se puede corregir la causa y repetir, o volver atrás.
+- **`ateneo.toml` no va en el respaldo** (ver "Clave de cifrado"), así que el plan recuerda guardarlo aparte.
+- **En la 0.1:** una actualización ya se puede deshacer, porque existe `ateneo backup restore`. El límite que queda es que el respaldo va sin cifrar: el plan lo avisa y pide guardarlo en un lugar protegido. Los respaldos cifrados llegan en la 0.2.
+- **Con Docker:** si hay migraciones pendientes, el contenedor nuevo no arranca, y `docker compose exec` no sirve. Los pasos usan `docker compose run --rm ateneo update`.
+- **Pendiente del paso 7, candado del servidor:** el servidor lo toma al arrancar; si pierde esa conexión, lo vuelve a tomar o se detiene.
+- **Pendiente del paso D, actualización:** `ateneo update` y `--check`, y que el servidor ya no aplique migraciones al arrancar (ver "Migraciones"). Ese día cambia también el texto de `status` que hoy dice que se aplicarán al iniciar el servidor, y `ateneo config`, que hoy aplica las migraciones al cambiar de base, deja de hacerlo si esa base ya tiene una instalación.
+
+## `ateneo uninstall`
+
+Decisión aprobada el 30 de diciembre de 2026.
+
+- **Por defecto quita solo el servicio** y muestra lo que queda y dónde está: la base, la carpeta de datos, `respaldos/` y `ateneo.toml`.
+- **Antes ofrece** exportar o hacer un respaldo.
+- **Borrar datos exige tres cosas:** la opción `--delete-data`, escribir el dominio y un respaldo verificado de menos de 24 horas. Borra la carpeta de datos y `ateneo.toml`, nunca `respaldos/`. Antes avisa que sin `ateneo.toml` se pierden las verificaciones en dos pasos, también las del respaldo.
+- **Nunca borra la base:** no ejecuta `DROP DATABASE`. Muestra el comando, con el nombre de la base y sin la contraseña, para que lo ejecute una persona.
+- **Servidor detenido:** usa el mismo candado que `ateneo update`.
+- **El programa** lo quita la herramienta con que se instaló. Con Docker, el servicio es el contenedor y Ateneo no puede quitarlo desde adentro, así que muestra los comandos.
+- **Pendiente del paso D, desinstalación:** `ateneo uninstall` completo.
+
+## Compatibilidad entre versiones
+
+Decisión aprobada el 30 de diciembre de 2026. Actualizar nunca debe romper una instalación ni perder datos.
+
+- **Versionado semántico.** Antes de la 1.0, una versión menor (de 0.1 a 0.2) puede traer cambios importantes, siempre anotados; una de parche (de 0.1.0 a 0.1.1), nunca.
+- **Migraciones que no destruyen:**
+  - primero se agrega lo nuevo y se pasan los datos, y solo en una versión posterior se quita lo viejo (expandir y contraer);
+  - nunca se borran datos de usuarios ni se cambia una migración ya publicada.
+- **Se puede saltar versiones:** al pasar de la 0.1 a la 0.4 se aplican en orden las de todas. Por eso, la migración que quita algo viejo comprueba antes que sus datos ya se pasaron y, si falta alguno, lo pasa ella: la tarea de la cola que debía hacerlo pudo no haber corrido.
+- **`ateneo.toml`:** una opción que cambia de nombre se sigue leyendo, con aviso, durante al menos una versión menor. Una opción que Ateneo no conoce sigue siendo un error.
+- **Promesas públicas:** OAI-PMH, las direcciones ARK y el formato de `ateneo export`. La API lleva su versión en la dirección (`/api/v1`); un cambio que rompa algo va en una versión nueva de la API.
+- **`trait Module` con versión:** un número que sube con cada cambio incompatible. Los módulos de Ateneo se compilan con el programa y siempre coinciden; el número es para quien use `ateneo-core` desde crates.io.
+- **`CHANGELOG.md`:** cada versión tiene una sección "Cambios importantes". Va dentro del programa, y `ateneo update --check` muestra las secciones entre la versión instalada y la nueva sin conectarse a internet.
+- **Aviso antes de quitar:** una función, una opción o una versión de PostgreSQL se quita solo si la versión anterior ya lo avisó.
+- **Prueba en el CI:** instala la versión anterior publicada, carga datos, actualiza con `ateneo update` y comprueba que todo sigue ahí. Con la 0.1 todavía no hay una versión anterior, así que empieza a comparar con la siguiente.
+- **Pendiente del paso 7, API:** todas las rutas de la API nacen en `/api/v1`.
+- **Pendiente del paso D, compatibilidad:** `CHANGELOG.md`, el número de `trait Module` y el trabajo `actualización` del CI.
+- **Pendiente de S5, promesas públicas:** revisar las rutas, los formatos y la API antes de publicar la 0.1, porque desde ese día hay que mantenerlos.
+
+## Instalación de pruebas
+
+Decisión aprobada el 30 de diciembre de 2026. Sirve para probar una actualización o un cambio antes de llevarlo a producción.
+
+- **Separada del todo:** en otro servidor, con su propia instalación, su base, su carpeta de datos y su `ateneo.toml`. Nunca comparte nada con producción.
+- **Orden:** cada actualización va primero a pruebas y después a producción, con la misma versión.
+- **Modo de prueba:** una franja roja "Modo de prueba" en el sitio y en el panel, `noindex` en todas las páginas, y los correos y los servicios externos apagados, aunque la base diga que están activados.
+- **Se activa en `ateneo.toml`, no en la base:** así, al copiar la base de producción, el modo de prueba no se pierde.
+- **Los datos solo van de producción a pruebas**, nunca al revés. La copia tiene los mismos datos personales y pide el mismo cuidado: acceso limitado, y borrarla cuando ya no haga falta.
+- **Verificación en dos pasos:** como la clave de cifrado de pruebas es otra, las semillas copiadas no se pueden leer. Se entra con `ateneo admin reset`.
+- **Pendiente del paso 7, modo de prueba:** la opción de `ateneo.toml`, la franja y `noindex` en el panel, y los servicios externos apagados. Los correos se suman cuando Ateneo los envíe.
+- **Pendiente del paso 9, modo de prueba:** la franja y `noindex` en el sitio público.
+- **Pendiente del manual:** cómo crear la instalación de pruebas y copiar los datos.
+
+## Localhost y dominio
+
+Decisión aprobada el 30 de diciembre de 2026. Ateneo funciona igual en `localhost` y en su dominio, sin configuración extra ni recompilar.
+
+- **Un solo programa y un solo puerto:** el mismo binario sirve el sitio, el panel y la API.
+- **Direcciones relativas:** el panel llama a la API sin escribir el dominio (`/api/v1/…`). Todo sale del mismo origen, así que no hace falta CORS y Ateneo no lo activa.
+- **Para qué se usa el dominio:** solo para las direcciones completas: ARK, OAI-PMH, sitemap y, cuando existan, los correos. Nunca se toman del encabezado `Host`, porque lo escribe quien visita.
+- **Cambiar el dominio:** `ateneo config set domain <dominio>` y reiniciar (ver "Cambiar de dominio").
+- **Solo se aceptan visitas por el dominio configurado o por `localhost`** (también `127.0.0.1` y `[::1]`); las demás se rechazan. Es la protección contra un encabezado `Host` falso.
+- **Dominios anteriores:** son la única excepción, y solo para redirigir. Se guardan en `ateneo.toml`. La redirección siempre va al dominio configurado en `ateneo.toml`, nunca a uno tomado del encabezado `Host`.
+- **Un cambio en el panel llega a las dos direcciones a la vez,** porque el panel va dentro del binario.
+- **Contraste con DSpace:** desde la versión 7, el servidor y la interfaz son dos programas, cada uno con su archivo (`local.cfg` y `config.prod.yml`) y con direcciones que deben coincidir. En Ateneo el dominio se escribe una sola vez.
+- **Pendiente del paso 7, localhost y dominio:** la revisión del `Host` y una prueba del CI que abra el panel y la API por las dos direcciones. También hay que comprobar en cada navegador que la cookie `Secure` de la sesión funcione en `http://localhost`.
+- **Pendiente de los pasos 9 y 10, localhost y dominio:** la misma prueba con el sitio público y con OAI-PMH.
+
+### Cambiar de dominio
+
+No hace falta recompilar ni reindexar, porque ni la base ni el índice guardan direcciones completas.
+
+1. Apuntar el DNS del dominio nuevo al mismo servidor, sin borrar el del anterior.
+2. Hacer que Caddy, o el proxy que se use, reciba los dos dominios, cada uno con su certificado SSL/TLS.
+3. Ejecutar `ateneo config set domain <nuevo>`, que guarda el viejo como dominio anterior en `ateneo.toml`.
+4. Reiniciar el servicio con la herramienta del sistema: systemd, el servicio de Windows o Docker. Ateneo no tiene un comando para reiniciarse.
+
+- **Dominio anterior:** responde 301 a la misma página en el dominio nuevo. Si se vuelve a un dominio anterior, deja de estar en esa lista.
+- **Dominio nuevo:** desde el reinicio salen con él el sitemap, las direcciones ARK, OAI-PMH y, cuando existan, los correos.
+- **Sesiones:** `config set domain` las cierra todas, y cada persona vuelve a entrar en el dominio nuevo.
+- **Identificador OAI-PMH:** se fija al instalar, con el dominio de ese momento, y nunca cambia con el dominio. Así los cosechadores no ven obras duplicadas. Se guarda en la base, para que vaya en el respaldo, e `init` avisa que es definitivo. Las obras importadas de DSpace conservan el suyo.
+- **Recordatorios:** los muestra `ateneo config` al cambiar el dominio, y `ateneo status` mientras haya dominios anteriores:
+  - no dejar vencer el dominio anterior;
+  - usar "Cambio de dirección" en Google Search Console;
+  - avisar a los cosechadores, como la RRAAE o LA Referencia, que cambió la dirección de OAI-PMH;
+  - actualizar el registro del NAAN de ARK, si no es el de pruebas;
+  - agregar las direcciones de regreso nuevas en Google y Microsoft, cuando exista ese inicio de sesión.
+- **Pendiente del paso 7, cambio de dominio:** los dominios anteriores en `ateneo.toml`, la redirección 301, el cierre de las sesiones y los recordatorios en `config` y `status`.
+- **Pendiente del paso 9, cambio de dominio:** el sitemap con el dominio nuevo y una prueba de que cada página pública redirige a la misma página.
+- **Pendiente del paso 10, cambio de dominio:** el identificador OAI-PMH fijo, el aviso de `init` y una prueba de que no cambia con el dominio.
+- **Pendiente de la 0.2, cambio de dominio:** el recordatorio de Google y Microsoft.
+- **Pendiente del manual, cambio de dominio:** los pasos detallados, con ejemplos de DNS, Caddy, systemd, el servicio de Windows y Docker.
 
 ## Panel
 
@@ -378,6 +524,8 @@ Versiones vigentes al 27 de noviembre de 2026.
 | consola | En Linux, Windows y macOS: `init` en modo completo, sencillo, ASCII y automático (ver "Consola en distintos entornos") |
 | fuzz | cargo-fuzz con nightly, solo en Linux: pasada corta en cada push y larga cada semana (ver "S3 · Fuzzing con cargo-fuzz") |
 | zap | OWASP ZAP contra Ateneo en marcha: pasivo en cada push y activo cada semana (ver "S4 · OWASP ZAP") |
+| direcciones | Desde el paso 7: las páginas funcionan por `localhost` y por el dominio (ver "Localhost y dominio") |
+| actualización | Desde el paso D: de la versión anterior publicada a la nueva con `ateneo update` (ver "Compatibilidad entre versiones") |
 
 Lo que hace el paso A3, en `.github/workflows/ci.yml`:
 
@@ -490,7 +638,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
 | 8 `search` | V1, V2, V8 | Consultas sin inyección, límites de tamaño y de resultados, sin obras privadas o embargadas en los resultados |
 | 9 Sitio público | V1, V3, V5 (5.4.1 y 5.4.2), V8 | Autoescape de minijinja, CSP, nada embargado a la vista; descargas con el nombre en `Content-Disposition` codificado según RFC 6266 |
 | 10 OAI-PMH | V4, V2, V8, V1 | Tokens de reanudación validados, solo registros públicos, XML bien codificado |
-| 11 `backup now` | V14, V11, V13, V16 | Aviso de que va sin cifrar, permisos del archivo, registro de quién lo hizo |
+| 11 `backup now`, `backup restore` y `export` | V14, V11, V13, V16 | Aviso de que va sin cifrar, permisos del archivo, registro en la auditoría; al restaurar, respaldo verificado y sesiones cerradas; en la exportación, ningún secreto y las obras privadas y embargadas marcadas |
 | 12 `ateneo-mod-ai` | V13, V14 | Apagado por defecto, sin conexiones afuera sin configurar |
 
 ### S3 · Fuzzing con cargo-fuzz
@@ -1318,14 +1466,14 @@ Todavía no hay un proceso que quede corriendo (el servidor llega en el paso 7) 
 - **Dependencia nueva en una actualización:** si un módulo activo pasa a necesitar uno que está apagado, deja de contar como activo y espera. Al activar lo que le falta, se aplican también sus migraciones y vuelve a funcionar.
 - **Errores al activar o desactivar:** `invalid_session`, `missing_permission`, `two_factor_required`, `unknown_module`, `missing_dependencies`, `needed_by`, `confirmation_required`, los de las migraciones e `internal_error`. Solo llevan ids de módulos y números de migración.
 - **Sin comando de consola:** los módulos se activan desde el panel, en el paso 7. La consola queda para lo que podría dejar a todos sin acceso.
-- **Pendiente del paso 7, módulos:** al arrancar, el servidor debe guardar los módulos nuevos con `Registry::store_new`, aplicar las migraciones de los activos y no ejecutar las tareas de un módulo que espera una dependencia. Hoy la cola solo deja esperando las de un módulo apagado. Si cambió la suma de una migración ya aplicada, el arranque se detiene; falta decidir qué hace con los demás errores de migración.
+- **Pendiente del paso 7, módulos:** al arrancar, el servidor debe guardar los módulos nuevos con `Registry::store_new`, aplicar las migraciones de los activos y no ejecutar las tareas de un módulo que espera una dependencia. Hoy la cola solo deja esperando las de un módulo apagado. Si cambió la suma de una migración ya aplicada, el arranque se detiene; falta decidir qué hace con los demás errores de migración. Desde el paso D ya no las aplica al arrancar (ver "Migraciones").
 - **Pendiente del paso 7, pantalla de módulos:** el interruptor de cada módulo con su explicación al lado, la confirmación antes de activar uno que se conecta afuera, y guardar los ajustes, con los secretos cifrados.
 - **Pendiente antes del primer módulo que se conecte afuera:** si una actualización agrega una conexión externa a un módulo ya activo, hay que volver a pedir la confirmación. Hoy solo se guarda que se confirmó, no qué conexiones, así que también hay que guardar cuáles.
 - **`modules.manage` es un permiso sensible:** activar un módulo puede abrir conexiones externas. Quien lo tenga necesita la verificación en dos pasos, con los mismos 7 días de gracia, y su sesión se cierra a los 15 minutos sin uso.
 
 ### Migraciones de los módulos
 
-- **Cuándo:** al activar un módulo y al arrancar, solo las de los módulos activos. Las dos usan la misma función, `Registry::migrate`: `Registry::enable` ya la llama al activar, y el servidor la llamará al arrancar, en el paso 7.
+- **Cuándo:** al activar un módulo y al arrancar, solo las de los módulos activos. Las dos usan la misma función, `Registry::migrate`: `Registry::enable` ya la llama al activar, y el servidor la llamará al arrancar, en el paso 7. Desde el paso D, en lugar del servidor, la llama `ateneo update`.
 - **Números:** 1, 2, 3…, sin saltos ni repetidos; si no, el registro rechaza el módulo con `invalid_migrations`. Así nunca aparece una migración nueva antes de una ya aplicada.
 - **Orden:** primero las de los módulos de los que depende. Si una dependencia no está activa, no se aplica ninguna (`dependency_disabled`).
 - **Revisión previa:** antes de aplicar nada, se comparan las sumas de todas las ya aplicadas. Si una cambió (`changed_migration`), o la base tiene una que este programa no conoce (`unknown_migration`, por ejemplo al volver a una versión anterior), no se aplica ninguna. Los saltos CRLF se pasan a LF antes de sumar y de ejecutar.
@@ -1478,13 +1626,13 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente. Desde el
 | 4 | `module` y `jobs` | Hecho el 30 de diciembre de 2026 (hasta `394c068`): cola con trabajadores y tareas periódicas, `trait Module` con su registro, migraciones de cada módulo, activar y desactivar con `modules.manage`, y la cola y los módulos en `ateneo status`. Controles ASVS nivel 2 de V8, V13 y V16 revisados (ver "Controles ASVS 5.0.0 del paso 4"): 13.2.1, 13.2.2 y 13.3.1 quedan para S5; 13.2.5, 13.4.2 a 13.4.5 y 16.3.4, para el paso 7, y 13.4.1, para el paso D. Nadie ejecuta la cola hasta el paso 7, cuando llega el servidor; lo que falta conectar está en cada "Pendiente del paso 7" de "Módulos y cola (paso 4)" |
 | 5 | `storage` y `text` | Archivos en OCFL y texto de cada página en `file_texts`. Nombres internos seguros, rutas cortas, reintentos y verificación al renombrar, y aviso de rutas largas en `status` |
 | 6 | `items` y `ark` | Obras con su ARK y su resolución |
-| 7 | API y panel | Panel incluido en el binario, depósito desde el panel |
+| 7 | API y panel | Panel incluido en el binario, depósito desde el panel. API en `/api/v1`, igual en `localhost` y en el dominio, cambio de dominio con redirección, candado del servidor, aviso de versión nueva y modo de prueba |
 | S4 | OWASP ZAP | Trabajo `zap` en el CI contra la API y el panel; se amplía al sitio público en el paso 9 |
 | 8 | `search` y `reindex` | Índice Tantivy y `ateneo reindex`. Reintentos al renombrar, fusión de segmentos y límite de archivos abiertos en `status` |
-| 9 | Sitio público | Portada, colecciones, ficha de obra, búsqueda |
-| 10 | OAI-PMH | Cosecha con `dc.identifier` = ARK |
-| 11 | `backup now` | Respaldo local sin cifrar con aviso |
+| 9 | Sitio público | Portada, colecciones, ficha de obra, búsqueda. Franja y `noindex` en modo de prueba |
+| 10 | OAI-PMH | Cosecha con `dc.identifier` = ARK, e identificador OAI-PMH que no cambia con el dominio |
+| 11 | `backup now`, `backup restore` y `export` | Respaldo local sin cifrar con aviso, restauración en una base vacía, y exportación completa en formatos abiertos |
 | 12 | `ateneo-mod-ai` | Módulo vacío registrado y visible en Módulos |
-| S5 | Revisión de seguridad antes de publicar la 0.1 | Lista ASVS nivel 2 completa en `docs/asvs-0.1.md`, decisiones pendientes cerradas y decisión sobre la auditoría externa |
-| D | Distribución, antes de publicar la 0.1 | Binarios musl; binario de Windows con manifiesto `longPathAware`; imagen Docker con tzdata, `TZ` y volúmenes con nombre; servicio systemd con `LimitNOFILE`; tiempo de parada de al menos 70 segundos en Docker y systemd |
-| M | Manual de instalación | PGDG en Ubuntu 22.04; política de ejecución para npm; PowerShell normal o Windows Terminal (no ISE ni `Enter-PSSession`); comillas y `curl.exe`; UTF-8 al redirigir la salida; `:Z` con SELinux |
+| S5 | Revisión de seguridad antes de publicar la 0.1 | Lista ASVS nivel 2 completa en `docs/asvs-0.1.md`, decisiones pendientes cerradas, promesas públicas revisadas y decisión sobre la auditoría externa |
+| D | Distribución, antes de publicar la 0.1 | Binarios musl; binario de Windows con manifiesto `longPathAware`; imagen Docker con tzdata, `TZ` y volúmenes con nombre; servicio systemd con `LimitNOFILE`; servicio de Windows (falta decidir cómo se crea); tiempo de parada de al menos 70 segundos en Docker y systemd; `ateneo update` y `ateneo uninstall`; `CHANGELOG.md` y prueba de actualización en el CI |
+| M | Manual de instalación | PGDG en Ubuntu 22.04; política de ejecución para npm; PowerShell normal o Windows Terminal (no ISE ni `Enter-PSSession`); comillas y `curl.exe`; UTF-8 al redirigir la salida; `:Z` con SELinux; actualizar, volver atrás, cambiar de dominio e instalación de pruebas |
