@@ -673,12 +673,13 @@ async fn a_server_that_stops_answering_does_not_hang_the_program(pool: PgPool) {
     let frozen = Arc::new(AtomicBool::new(false));
     let state = frozen.clone();
     let proxy = tokio::spawn(async move {
+        let mut copies = JoinSet::new();
         while let Ok((client, _)) = listener.accept().await {
             let server = TcpStream::connect(server.clone()).await.unwrap();
             let (from_client, to_client) = client.into_split();
             let (from_server, to_server) = server.into_split();
-            tokio::spawn(copy(from_client, to_server, state.clone()));
-            tokio::spawn(copy(from_server, to_client, state.clone()));
+            copies.spawn(copy(from_client, to_server, state.clone()));
+            copies.spawn(copy(from_server, to_client, state.clone()));
         }
     });
     let through = PgPoolOptions::new().connect_lazy_with(options.host("127.0.0.1").port(port));
@@ -701,6 +702,13 @@ async fn a_server_that_stops_answering_does_not_hang_the_program(pool: PgPool) {
         found.expect("it hung").unwrap(),
         Err(stopped("uno", 1, Cause::Timeout))
     );
+    let busy = "SELECT count(*) FROM pg_stat_activity \
+         WHERE datname = current_database() AND pid <> pg_backend_pid() AND state <> 'idle'";
+    let started = Instant::now();
+    while count(&pool, busy).await > 0 {
+        assert!(started.elapsed() < LIMIT, "the connection is still open");
+        sleep(Duration::from_millis(5)).await;
+    }
 }
 
 #[sqlx::test(migrations = false)]
