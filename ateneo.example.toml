@@ -6,5 +6,5 @@ port = 8080
 data_dir = "datos"
 
 [database]
-url = "postgres://ateneo:ateneo@localhost:5432/ateneo"
+url = "postgres://usuario:contraseña@127.0.0.1:5432/ateneo"
 max_connections = 10
