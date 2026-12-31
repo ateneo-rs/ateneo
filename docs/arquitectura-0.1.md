@@ -117,7 +117,7 @@ Un objeto OCFL por obra. Las reglas están en "Archivos y texto (paso 5)".
 | `sha512` | texto | 128 caracteres hexadecimales |
 | `size_bytes` | entero | Mayor que 0 |
 | `media_type` | texto | En la 0.1 solo `application/pdf` |
-| `original_name` | texto | De 1 a 255 caracteres, sin caracteres de control |
+| `original_name` | texto | De 1 a 255 caracteres, sin caracteres de control ni de dirección del texto |
 | `pages` | entero | Desde 1 |
 | `active_content` | sí o no | Si tiene JavaScript, abre programas o lleva adjuntos |
 | `added_in` | entero | Versión en que se agregó |
@@ -132,7 +132,7 @@ El mismo contenido no se repite entre los archivos vigentes de una obra.
 
 ### `file_texts`
 
-El texto de cada página de cada PDF. Lo usa el buscador desde la 0.1 y la IA después.
+El texto de cada página de cada PDF. Una página sin texto no tiene fila. Lo usa el buscador desde la 0.1 y la IA después.
 
 | Columna | Tipo | Detalle |
 |---|---|---|
@@ -1672,7 +1672,8 @@ Este paso guarda los archivos de cada obra en OCFL, rechaza lo que no es un PDF 
   - `empty`: ninguna página tiene texto, probablemente porque es un escaneo;
   - `failed`: no se pudo leer. El archivo queda aceptado, sin texto y con un código fijo en `text_error`.
 - **Códigos:** `memory_limit`, `time_limit`, `text_limit`, `page_limit`, `reader_crashed` y `unreadable_pages`, cuando fallan todas las páginas. Estos fallos no se reintentan, porque darían lo mismo. Solo se reintentan los de la base o el disco.
-- **Todo o nada:** las páginas se guardan en una sola transacción, sin caracteres de control. Repetir la tarea reemplaza el texto anterior.
+- **Limpieza antes de guardar:** el código cambia `\r\n` y `\r` por `\n`, y quita NUL y los demás caracteres de control, salvo la tabulación y el salto de línea. La base rechaza lo que no esté limpio.
+- **Todo o nada:** las páginas se guardan en una sola transacción. Repetir la tarea reemplaza el texto anterior.
 
 ### Por qué `pdf-extract`
 

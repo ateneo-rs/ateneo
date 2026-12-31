@@ -22,6 +22,8 @@ async fn migrations_create_central_tables(pool: PgPool) {
         tables,
         [
             "audit_log",
+            "file_texts",
+            "files",
             "jobs",
             "login_attempts",
             "login_challenges",
@@ -32,6 +34,7 @@ async fn migrations_create_central_tables(pool: PgPool) {
             "roles",
             "sessions",
             "settings",
+            "storage_objects",
             "user_emails",
             "user_identities",
             "user_recovery_codes",
