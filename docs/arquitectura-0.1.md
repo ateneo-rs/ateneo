@@ -28,7 +28,7 @@ ateneo/
 ├── crates/
 │   ├── ateneo/             binario
 │   │   ├── src/
-│   │   │   ├── cli/        init, config, admin, status, backup, export, update, uninstall, reindex
+│   │   │   ├── cli/        init, config, admin, status, verify, backup, export, update, uninstall, reindex
 │   │   │   ├── server/     arranque de Axum y rutas
 │   │   │   ├── api/        API del panel
 │   │   │   ├── site/       sitio público con minijinja
@@ -45,7 +45,8 @@ ateneo/
 │   │       ├── auth/       usuarios, sesiones, roles, permisos y 2FA
 │   │       ├── ark/        generación, validación y resolución de ARK
 │   │       ├── jobs/       cola de tareas y trabajadores
-│   │       ├── storage/    archivos de cada obra en OCFL
+│   │       ├── ocfl/       objetos OCFL, sin depender del resto de Ateneo
+│   │       ├── storage/    archivos de cada obra, unidos con la base
 │   │       ├── text/       extracción del texto de cada página
 │   │       ├── items/      obras, colaboradores, revisiones y archivos
 │   │       ├── search/     índice Tantivy
@@ -92,6 +93,42 @@ Para que el paquete compile sin PostgreSQL ni Node:
 ## Modelo de datos: piezas nuevas
 
 Las tablas de `docs/planificacion.md` se mantienen. Estas son las que la 0.1 define con detalle.
+
+### `storage_objects`
+
+Un objeto OCFL por obra. Las reglas están en "Archivos y texto (paso 5)".
+
+| Columna | Tipo | Detalle |
+|---|---|---|
+| `id` | UUID | El mismo de la obra, desde el paso 6 |
+| `head` | entero | Última versión del objeto, desde 1 |
+| `created_at` | fecha y hora | |
+| `checked_at` | fecha y hora o nulo | Última revisión de sus sumas |
+| `problem` | texto o nulo | Código fijo del problema encontrado |
+| `problem_at` | fecha y hora o nulo | Cuándo se encontró; va siempre junto con `problem` |
+
+### `files`
+
+| Columna | Tipo | Detalle |
+|---|---|---|
+| `id` | UUID | |
+| `object_id` | referencia a `storage_objects` | |
+| `content_path` | texto | Ruta dentro del objeto, con formato fijo |
+| `sha512` | texto | 128 caracteres hexadecimales |
+| `size_bytes` | entero | Mayor que 0 |
+| `media_type` | texto | En la 0.1 solo `application/pdf` |
+| `original_name` | texto | De 1 a 255 caracteres, sin caracteres de control |
+| `pages` | entero | Desde 1 |
+| `active_content` | sí o no | Si tiene JavaScript, abre programas o lleva adjuntos |
+| `added_in` | entero | Versión en que se agregó |
+| `removed_in` | entero o nulo | Versión en que se quitó; mayor que `added_in` |
+| `text_status` | `pending`, `done`, `empty` o `failed` | |
+| `text_error` | texto o nulo | Código fijo, solo con `failed` |
+| `failed_pages` | entero | Páginas que no se pudieron leer |
+| `created_at` | fecha y hora | |
+| `created_by` | referencia a `users` o nulo | Quién lo subió |
+
+El mismo contenido no se repite entre los archivos vigentes de una obra.
 
 ### `file_texts`
 
@@ -268,7 +305,7 @@ Todo es solo para ver: Ateneo revisa y avisa, pero nunca cambia nada del servido
 
 ## Texto de los PDF
 
-Al subir un PDF se crea una tarea `text.extract`. Esta tarea guarda el texto de cada página en `file_texts` con `source = pdf` y luego crea una tarea `search.index` para la obra. Los PDF escaneados quedan sin texto hasta que exista el módulo de OCR.
+Al subir un PDF se crea una tarea `text.extract`. Esta tarea guarda el texto de cada página en `file_texts` con `source = pdf` y, desde el paso 8, crea una tarea `search.index` para la obra. Los PDF escaneados quedan sin texto hasta que exista el módulo de OCR. Las reglas completas están en "Archivos y texto (paso 5)".
 
 ## Identificadores ARK
 
@@ -486,8 +523,8 @@ Versiones vigentes al 27 de noviembre de 2026.
 | rand | 0.10 | MIT OR Apache-2.0 | ARK, semillas y códigos de respaldo |
 | getrandom | 0.4 | MIT OR Apache-2.0 | Tokens de sesión, directo del sistema operativo |
 | base64ct | 1.8 | MIT OR Apache-2.0 | Tokens de sesión en Base64 URL, en tiempo constante |
-| pdf-extract | 0.12 | MIT | Texto de cada página |
-| lopdf | 0.47 | MIT | Lectura de PDF |
+| pdf-extract | 0.12 | MIT | Lectura de PDF y texto de cada página; incluye lopdf 0.42 |
+| nix | 0.32 | MIT | Espacio libre y límite de memoria en Linux y macOS |
 | quick-xml | 0.42 | MIT | OAI-PMH |
 | zstd | 0.14 | BSD-3-Clause | Compresión del respaldo |
 | tar | 0.4 | MIT OR Apache-2.0 | Archivo del respaldo |
@@ -524,6 +561,7 @@ Versiones vigentes al 27 de noviembre de 2026.
 | consola | En Linux, Windows y macOS: `init` en modo completo, sencillo, ASCII y automático (ver "Consola en distintos entornos") |
 | fuzz | cargo-fuzz con nightly, solo en Linux: pasada corta en cada push y larga cada semana (ver "S3 · Fuzzing con cargo-fuzz") |
 | zap | OWASP ZAP contra Ateneo en marcha: pasivo en cada push y activo cada semana (ver "S4 · OWASP ZAP") |
+| ocfl | Desde el paso 5: ocfl-py revisa los objetos que escribe Ateneo (ver "Archivos y texto (paso 5)") |
 | direcciones | Desde el paso 7: las páginas funcionan por `localhost` y por el dominio (ver "Localhost y dominio") |
 | actualización | Desde el paso D: de la versión anterior publicada a la nueva con `ateneo update` (ver "Compatibilidad entre versiones") |
 
@@ -600,6 +638,7 @@ Solo se permiten licencias compatibles con AGPL-3.0-or-later. Quedan fuera GPL-2
 | 2026-12-05 | totp-rs | Se evaluó para TOTP (paso 3) | 6.0.0 (2026-08-06) | constantoine/totp-rs, de una persona; activo (último cambio el 2026-10-30) | RUSTSEC-2022-0018, corregido desde 1.1.0 | TOTP propio con hmac y sha1 | No se usa: el TOTP es propio, de pocas líneas y probado con los vectores de RFC 6238. totp-rs queda solo como referencia |
 | 2026-12-05 | subtle | Comparar los códigos TOTP y de respaldo en tiempo constante (paso 3) | 2.6.1 (2024-06-24) | dalek-cryptography/subtle, del equipo dalek-cryptography; sin cambios desde agosto de 2024 porque es pequeña y madura, no porque esté abandonada | Ninguno en rustsec.org | Una comparación propia, que el compilador puede optimizar hasta que deje de ser de tiempo constante | Cumple: estable, de un equipo reconocido y con licencia `BSD-3-Clause`. Ya estaba en `Cargo.lock` por RustCrypto; pasa a directa sin agregar nada nuevo |
 | 2026-12-05 | Lista de contraseñas de SecLists (datos, no crate) | Contraseñas prohibidas (paso 3): las 10 908 de 15 o más caracteres de `xato-net-10-million-passwords-1000000.txt`, que quedan en 10 898 al quitar las repetidas en minúsculas | Repositorio con cambios el 2026-12-05 | danielmiessler/SecLists | No aplica | Top de NCSC (solo 331 de 15 o más caracteres) o Pwdb (5406) | Cumple: licencia MIT, aviso de copyright en `LICENSES/MIT.txt` y `ateneo-core` con `AGPL-3.0-or-later AND MIT` |
+| 2026-12-30 | pdf-extract | Leer los PDF y sacar el texto de cada página (paso 5) | 0.12.1 (2026-09-16) | jrmuizel/pdf-extract, de una persona. Último cambio el 2026-09-16; 56 issues y 27 pull requests abiertos, varios por `panic` con PDF dañados | Ninguno propio. Trae `ttf-parser`, sin mantenimiento (RUSTSEC-2026-0192), por `lopdf` 0.42 | `lopdf` 0.48 solo, que parte palabras; código propio sobre `lopdf`; hayro, que hoy dibuja y no saca texto | Se usa con una excepción en `deny.toml` para ese aviso, siempre en un proceso aparte. Se revisa antes de publicar la 0.1 (ver "Por qué `pdf-extract`") |
 
 ## Seguridad (etapa S)
 
@@ -632,7 +671,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
 |---|---|---|
 | 3 `auth` | V6 Autenticación, V7 Sesiones, V8 Autorización, V11 Criptografía, V16 Registro | Argon2id y mínimo de 15 caracteres, lista de contraseñas prohibidas, TOTP con 10 códigos de respaldo, bloqueo por intentos fallidos, sesiones que caducan e invalidación al salir, roles permiso por permiso, auditoría de inicios de sesión. Lista completa en "Autenticación (paso 3)" |
 | 4 `module` y `jobs` | V8, V13 Configuración, V16 | Módulos apagados por defecto, salvo Estadísticas y OCR, que vienen encendidos (ver "Valores por defecto" en `docs/planificacion.md`); cada módulo declara si viene encendido. Permiso para activarlo, sin datos sensibles en la cola ni en los registros. Lista completa en "Módulos y cola (paso 4)" |
-| 5 `storage` y `text` | V5 Manejo de archivos, V14 Protección de datos, V1 Codificación y saneamiento | **5.1.1** (L2): documentar por cada punto de subida los tipos y extensiones permitidos y el tamaño máximo, también descomprimido. · **5.2.1** (L1): tamaño máximo, rechazado al recibir y sin guardar el archivo completo. · **5.2.2** (L1, y en L2 para todos los archivos): tipo real por el contenido (bytes mágicos y validación del PDF), no solo por la extensión. · **5.2.3** (L2): en archivos comprimidos, tamaño descomprimido y número de archivos revisados antes de descomprimir. · **5.3.1** (L1): nunca se ejecuta nada subido; los archivos quedan fuera de cualquier carpeta que se sirva o ejecute como código. · **5.3.2** (L1): nombres y rutas internos generados por Ateneo; el nombre original es solo un metadato; nunca se arma una ruta con datos del usuario, ni con `../` ni con rutas absolutas. · **V14**: un archivo embargado o privado no se puede leer por su ruta interna. · **V1**: el texto extraído de los PDF se trata como no confiable al indexarlo y al mostrarlo. · **Decisión pendiente, 5.4.3** (L2, antivirus antes de servir archivos de origen no confiable): solo con un escáner local que no envíe archivos a terceros (por ejemplo ClamAV); se decide en este paso si es una excepción activada por defecto, como el OCR, o si viene desactivado y queda como "no cumple por defecto" en S5 |
+| 5 `storage` y `text` | V5 Manejo de archivos, V14 Protección de datos, V1 Codificación y saneamiento | **5.1.1** (L2): documentar por cada punto de subida los tipos y extensiones permitidos y el tamaño máximo, también descomprimido. · **5.2.1** (L1): tamaño máximo, rechazado al recibir y sin guardar el archivo completo. · **5.2.2** (L1, y en L2 para todos los archivos): tipo real por el contenido (bytes mágicos y validación del PDF), no solo por la extensión. · **5.2.3** (L2): en archivos comprimidos, tamaño descomprimido y número de archivos revisados antes de descomprimir. · **5.3.1** (L1): nunca se ejecuta nada subido; los archivos quedan fuera de cualquier carpeta que se sirva o ejecute como código. · **5.3.2** (L1): nombres y rutas internos generados por Ateneo; el nombre original es solo un metadato; nunca se arma una ruta con datos del usuario, ni con `../` ni con rutas absolutas. · **V14**: un archivo embargado o privado no se puede leer por su ruta interna. · **V1**: el texto extraído de los PDF se trata como no confiable al indexarlo y al mostrarlo. · **5.4.3** (L2, antivirus antes de servir archivos de origen no confiable): ClamAV viene desactivado, su conexión llega en la 0.2 y el control queda como "no cumple por defecto" en S5. Lista completa en "Archivos y texto (paso 5)" |
 | 6 `items` y `ark` | V2 Validación, V8 | Validación de metadatos y ARK, acceso a cada obra comprobado en el servidor (sin IDOR) |
 | 7 API y panel | V3 Frontend web, V4 API, V5 (5.4.1 y 5.4.2), V7, V8, V12 Comunicaciones, V13 | CSP y cabeceras, cookies `Secure`, `HttpOnly` y `SameSite`, CSRF, límites de la API, TLS; en las descargas, nombre puesto por Ateneo en `Content-Disposition` y codificado según RFC 6266 |
 | 8 `search` | V1, V2, V8 | Consultas sin inyección, límites de tamaño y de resultados, sin obras privadas o embargadas en los resultados |
@@ -645,7 +684,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
 
 - **Qué se prueba:** todo lo que lee datos de afuera. Cada objetivo se agrega en el paso que crea ese lector:
   - **Configuración** (primer objetivo, paso S3 antes del paso 3): `ateneo.toml`, el contenido de los archivos `*_FILE`, la URL de la base y los valores de `config set`.
-  - **Archivos subidos** (paso 5): detección del tipo real, lectura de PDF y extracción de texto, inventarios OCFL.
+  - **Archivos subidos** (paso 5): inventarios OCFL, detección del tipo real y respuesta del proceso que lee los PDF. `pdf-extract` queda fuera, porque sus `panic` harían fallar el CI sin ser errores nuestros; lo contiene el proceso aparte.
   - **Metadatos** (paso 6): formularios, importación y ARK.
   - **Búsquedas** (paso 8): el analizador de consultas.
   - **OAI-PMH** (paso 10): parámetros y tokens de reanudación.
@@ -678,7 +717,7 @@ La seguridad no es un paso al final: la etapa S fija qué se revisa desde ahora,
 
 ### S5 · Antes de publicar la 0.1
 
-- **Revisión ASVS completa:** se repasa toda la lista de nivel 2, también lo hecho antes de la etapa S (pasos 1 y 2, etapa A). Cada control queda como "cumple", "no aplica" o "no cumple", con su prueba o su motivo, en `docs/asvs-0.1.md`. Las decisiones pendientes de S2, como la 5.4.3, se cierran aquí.
+- **Revisión ASVS completa:** se repasa toda la lista de nivel 2, también lo hecho antes de la etapa S (pasos 1 y 2, etapa A). Cada control queda como "cumple", "no aplica" o "no cumple", con su prueba o su motivo, en `docs/asvs-0.1.md`. Las decisiones pendientes de S2 se cierran aquí.
 - **Auditoría externa:** decidir cuándo (por ejemplo, antes de la primera institución en producción o antes de la 1.0) y con quién (OSTIF, una empresa de seguridad o un grupo universitario), y cómo se financia.
 - **Revisión legal de `SECURITY.md`:** un abogado revisa la sección "Protección para quien investiga de buena fe", en español y en inglés, antes de publicar la 0.1. Está basada en los términos de disclose.io (CC0-1.0) y es un compromiso legal del proyecto.
 
@@ -1572,6 +1611,185 @@ Entre el 9 y el 10 van dos arreglos en commits propios:
 - `test(module): close the connections of the frozen server test`, para una prueba del commit 7 que pasaba, pero dejaba abierta una conexión y su base temporal sin borrar;
 - `fix(config): remove the default password from the example file`, para cumplir el control 13.2.3.
 
+## Archivos y texto (paso 5)
+
+Plan aprobado el 30 de diciembre de 2026.
+
+### Alcance del paso 5
+
+Este paso guarda los archivos de cada obra en OCFL, rechaza lo que no es un PDF o es muy grande, saca el texto de cada página y revisa que nada se dañe ni se pierda. Lo visible es `ateneo verify` y los archivos en `ateneo status`. Las obras y los permisos llegan en el paso 6, y la subida, la descarga y el servidor que ejecuta la cola, en el 7.
+
+### Reglas de diseño
+
+- **OCFL en su propio módulo:** no depende de la base de datos, de la cola ni de nada más de Ateneo, para poder sacarlo algún día como un crate aparte. Las sumas, los inventarios y la escritura de versiones solo reciben rutas y datos. Lo que une los objetos con la base va en otra capa, `storage`.
+- **PDF detrás de una interfaz propia:** todo lo que lee un PDF pasa por una interfaz pequeña de Ateneo, dentro del módulo `text`: comprobar que es un PDF, contar páginas, detectar contraseña y contenido activo, y sacar el texto. `pdf-extract`, y `lopdf`, que viene con él, quedan detrás de ella y no se usan en ningún otro lugar. Ni sus tipos ni sus errores salen de ahí, para poder cambiarlos por una librería propia sin tocar el resto.
+- **Lectura de PDF siempre en otro proceso,** porque un PDF malicioso puede detener el programa que lo lee.
+
+### Cómo se guardan
+
+- **Norma:** OCFL 1.1, con SHA-512 y la extensión `0004-hashed-n-tuple-storage-layout` con sus valores por defecto. El código es propio, con `serde_json` y `sha2`; rocfl queda solo como referencia, porque no publica versiones desde 2022.
+- **Un objeto por obra,** con id `urn:uuid:<id>`, que no lleva el dominio. En el paso 6, `items.id` es ese mismo id.
+- **Ruta:** `objetos/abc/def/012/<64 caracteres>/v1/content/<32 caracteres>.pdf`, unos 135 caracteres como máximo dentro de la carpeta de datos.
+- **Nombres:** los pone Ateneo. El original se guarda solo en la base y nunca forma parte de una ruta.
+- **Quitar un archivo** crea una versión nueva, y el anterior sigue en el historial.
+- **Permisos:** la carpeta de datos es solo de la cuenta de Ateneo, con las mismas reglas de "Permisos de `ateneo.toml`". Está fuera de cualquier carpeta que se publique.
+- **Crear la carpeta:** Ateneo la crea solo si no existe y la base no tiene archivos. Si los tiene, es un error crítico: puede faltar montar el disco.
+
+### Cómo se escribe sin dejar nada a medias
+
+1. El archivo llega por partes a `temporal/`, contando los bytes y calculando la suma. Si pasa del límite, se corta y se borra.
+2. Se comprueba que sea un PDF.
+3. La versión se arma completa en `temporal/`, que debe estar en el mismo disco que `objetos/`, y se fuerza su escritura.
+4. Con la fila del objeto bloqueada en la base, la versión se mueve a su lugar con un cambio de nombre.
+5. Si la obra ya tenía archivos, se reemplaza después el inventario principal.
+6. Se vuelve a leer lo escrito y se compara la suma. La base se confirma al final.
+
+- **Archivo ocupado en Windows:** el antivirus puede tenerlo abierto. Se reintenta con espera creciente, hasta unos 10 segundos, y después se da un error claro.
+- **Corte antes del punto 4:** queda basura en `temporal/`, que se borra a las 24 horas.
+- **Corte entre el 4 y el 5:** la versión ya está completa, y la siguiente escritura termina el inventario.
+- **Corte antes de confirmar la base:** queda un archivo sobrante. Se avisa y nunca se borra solo, porque puede ser válido si se restauró una base más antigua.
+
+### Qué se acepta
+
+- **Tipo:** solo PDF en la 0.1.
+- **Tamaño:** 200 MB por defecto, ajustable de 1 a 1024 MB. También se rechaza si dejaría menos de 1 GB libre en el disco.
+- **Tipo real:** extensión `.pdf`, firma `%PDF-` al principio, y que se pueda abrir y tenga páginas. Lo comprueba el proceso aparte, con los mismos límites que el texto, de a un archivo a la vez.
+- **Se rechaza** si no se puede comprobar que es un PDF, o si pide contraseña para abrirse. Si solo restringe imprimir o copiar, se acepta.
+- **Contenido activo** (JavaScript, abrir programas o archivos adjuntos): se acepta y queda marcado para quien revisa.
+- **Que falle el texto no rechaza el archivo** (ver "Texto de cada página").
+
+### Texto de cada página
+
+- **Tarea `text.extract`,** una a la vez: la cola no toma otra mientras haya una en marcha, para servidores pequeños.
+- **Proceso aparte:** el mismo programa, sin la contraseña de la base ni otras variables de entorno. Recibe solo rutas internas. Escribe el resultado en un archivo de `temporal/`, no en su salida, porque `pdf-extract` puede escribir ahí sus propios mensajes.
+- **Límites:** 2 minutos, 10 000 páginas, 1 MB de texto por página y 50 MB en total.
+- **Memoria:** 1 GB por defecto. Se cambia en `ateneo.toml` con `text.memory_mb`, de 256 a 8192, con `ateneo config set` o con `ATENEO_TEXT_MEMORY_MB`. En Linux se aplica con `RLIMIT_AS` y en Windows con un Job Object. En macOS no hay un límite de memoria confiable: solo protege el tiempo.
+- **Un solo hilo:** el proceso lector no inicia tokio ni otros hilos, porque en Linux el límite cuenta también la memoria que cada hilo reserva sin usarla. El commit 5 prueba que arranque con 256 MB; si no arranca, se sube el mínimo.
+- **Página por página:** se usa `output_doc_page`, porque la función normal de `pdf-extract` se detiene sin avisar en la primera página que falla. Si una página falla, también con un `panic`, se cuenta y se sigue con las demás.
+- **Estado de cada archivo,** en `text_status`:
+  - `pending`: espera su turno;
+  - `done`: se leyó; `failed_pages` dice cuántas páginas fallaron;
+  - `empty`: ninguna página tiene texto, probablemente porque es un escaneo;
+  - `failed`: no se pudo leer. El archivo queda aceptado, sin texto y con un código fijo en `text_error`.
+- **Códigos:** `memory_limit`, `time_limit`, `text_limit`, `page_limit`, `reader_crashed` y `unreadable_pages`, cuando fallan todas las páginas. Estos fallos no se reintentan, porque darían lo mismo. Solo se reintentan los de la base o el disco.
+- **Todo o nada:** las páginas se guardan en una sola transacción, sin caracteres de control. Repetir la tarea reemplaza el texto anterior.
+
+### Por qué `pdf-extract`
+
+El 30 de diciembre de 2026 se midieron `lopdf` 0.48 y `pdf-extract` 0.12.1 con 10 PDF públicos, 5 de ellos sobre Ecuador o de allí, y `pdftotext` 4.06 como referencia:
+
+| Promedio | `lopdf` | `pdf-extract` |
+|---|---|---|
+| Palabras encontradas | 97,0 % | 98,9 % |
+| Palabras correctas | 96,3 % | 99,2 % |
+| Parejas de palabras en orden | 93,7 % | 96,8 % |
+
+- **La diferencia que decide:** `lopdf` parte palabras comunes, como "r esiduos", y el buscador no las encontraría. `pdf-extract` pega palabras en algunas tablas.
+- **Memoria:** un PDF con un millón de objetos pidió 811 MB, y uno de 200 MB de imágenes, 401 MB. Por eso el límite no baja de 1 GB por defecto.
+- **Lo que falta en `pdf-extract`:** no limita la descompresión y puede detenerse con un PDF dañado. Su proyecto tiene abierto un caso real de 8 MB que pide 2,3 GB (issue 167). Lo contienen los límites del proceso aparte.
+- **Pendiente antes de publicar la 0.1, lector de PDF:** `pdf-extract` 0.12.1 depende de `lopdf` 0.42, que incluye `ttf-parser`, sin mantenimiento (RUSTSEC-2026-0192). No es una vulnerabilidad, y `lopdf` solo la usa para agregar fuentes a un PDF, algo que Ateneo no hace. El commit que agrega `pdf-extract` lleva la excepción en `deny.toml`, solo para ese aviso y con su motivo; `unmaintained = "all"` no se cambia. El cargo-deny del fuzz necesita la misma excepción, porque `fuzz/` depende de `ateneo-core` y así también compila `pdf-extract`, aunque ningún objetivo lo use. Los dos trabajos leen el mismo `deny.toml`, así que se escribe una sola vez. Se quita con la primera versión que use un `lopdf` más nuevo. Si en S5 no existe, se decide entre mantener la excepción o armar el texto con código propio sobre `lopdf`.
+
+### Revisión periódica
+
+- **Tarea `storage.verify`,** una vez al día. Comprueba que cada archivo exista y tenga su tamaño, y borra lo que lleve más de 24 horas en `temporal/`.
+- **Sumas:** las recalcula durante 1 hora como máximo, empezando por los objetos revisados hace más tiempo. La meta es revisar todo cada 30 días.
+- **Problemas:** se guardan en `storage_objects` con un código fijo: `missing_object`, `missing_file`, `changed_file`, `invalid_inventory`, `unfinished_version` o `unreadable`.
+
+### `ateneo verify`
+
+- **Qué revisa:** todo, en el momento: la estructura OCFL, los inventarios, las sumas y las diferencias con la base. Con `--quick`, solo existencia y tamaño.
+- **Nunca repara ni borra.** Dice qué objeto y qué archivo fallan, y que se recuperan desde un respaldo.
+- **Guarda el resultado** para `ateneo status`, y se puede usar con el servidor en marcha.
+- **Código de salida:** 0 si todo está bien o solo hay sobrantes; 1 si algo falta, está dañado o no se pudo leer.
+
+### Los archivos en `ateneo status`
+
+- Carpeta de datos, espacio libre, cuántos archivos hay y cuánto ocupan.
+- Última revisión, problemas encontrados y aviso si algo lleva más de 30 días sin revisar.
+- Texto: cuántos archivos esperan, cuántos no tienen texto y cuántos fallaron, por código.
+- Aviso si queda menos del 10 % del disco o menos de 5 GB, y error si queda menos de 1 GB.
+- Aviso de rutas largas en Windows si la ruta de la carpeta de datos pasa de 120 caracteres.
+- Nunca muestra nombres de archivos.
+
+### Antivirus
+
+- **ClamAV viene desactivado,** y su conexión se construye en la 0.2, como opción del panel. El control 5.4.3 queda como "no cumple por defecto" en S5.
+- **Por qué no es una excepción activada, como el OCR:** pide 3 GB de memoria como mínimo y 5 GB de disco, y descarga sus firmas de internet cada día.
+- **Al construirla:** ClamAV revisa por defecto solo hasta 100 MB y no avisa de lo que se salta, así que hay que ajustar sus límites a los de Ateneo.
+
+### Niveles de protección
+
+| Dato | Nivel | Regla |
+|---|---|---|
+| Archivos y su texto | El de la obra: pública, embargada u oculta | Nunca se leen por su ruta interna. El texto se trata como no confiable |
+| Nombre original | Puede tener datos personales | Solo en la base; nunca en rutas, registros ni en `status` |
+| Sumas, tamaños y códigos | Interno | Se muestran en la consola y, con permiso, en el panel |
+
+### Controles ASVS 5.0.0 del paso 5
+
+Los textos salen de la misma fuente que los del paso 3. Van todos los de nivel 1 y 2 de V5, y los de otros capítulos que este paso toca. La columna "Meta" es la del plan; al cerrar el paso, cada "Cumple" lleva su prueba.
+
+| N.º | Nv | Meta | Cómo |
+|---|---|---|---|
+| 1.2.1 | 1 | Pasos 7 y 9 | Escapar el texto al mostrarlo |
+| 1.2.4 | 1 | Cumple | Consultas con parámetros |
+| 1.2.5 | 1 | Cumple | El proceso aparte no usa una consola del sistema ni recibe nombres del usuario |
+| 1.3.3 | 2 | Cumple | Texto sin caracteres de control y con largo máximo |
+| 1.5.2 | 2 | Cumple | Inventarios con formato estricto y tamaño máximo |
+| 2.2.1 y 2.2.2 | 1 | Cumple | La validación está en el núcleo |
+| 2.3.3 | 2 | Cumple | La base se confirma al final |
+| 5.1.1 | 2 | Cumple | "Qué se acepta" y "Antivirus" |
+| 5.2.1 | 1 | Cumple | Corte al recibir y límites al leer; el límite HTTP llega en el paso 7 |
+| 5.2.2 | 1 | Cumple | Extensión, firma y apertura real |
+| 5.2.3 | 2 | No aplica | No se aceptan archivos comprimidos. Lo comprimido dentro de un PDF lo contienen los límites del proceso |
+| 5.3.1 | 1 | Cumple | Nada se ejecuta ni está en una carpeta pública |
+| 5.3.2 | 1 | Cumple | Rutas creadas por Ateneo |
+| 5.4.1 y 5.4.2 | 2 | Pasos 7 y 9 | Nombre del archivo en la descarga |
+| 5.4.3 | 2 | No cumple por defecto | "Antivirus" |
+| 14.1.1 y 14.1.2 | 2 | Cumple | "Niveles de protección" |
+| 14.2.2 y 14.3.2 | 2 | Paso 7 | Sin caché de archivos privados |
+| 14.2.4 | 2 | Paso 6 | Permisos y sumas ahora; el acceso según la obra, con `items` |
+| 15.1.3 y 15.2.2 | 2 | Cumple | Leer un PDF está documentado como pesado, con límites y de a uno |
+| 16.2.5 | 2 | Cumple | Solo códigos fijos, sin nombres ni texto |
+| 16.3.4 | 2 | Paso 7 | Registro de errores inesperados |
+| 16.5.2 y 16.5.3 | 2 | Cumple | Si falla el disco, la base o la comprobación, el archivo no se acepta |
+
+### Dependencias del paso 5
+
+- **Nueva:** `pdf-extract` 0.12.1 (MIT). `lopdf` 0.42 viene con ella y se usa desde ahí (`pub use lopdf::*`), sin agregarla como dependencia directa, para no tener dos versiones.
+- **`nix`,** que ya se usa en las pruebas, pasa a `ateneo-core` en Linux y macOS, para el espacio libre y el límite de memoria.
+- **`windows-sys`:** la función de Job Objects, para lo mismo en Windows.
+- **Solo en el CI:** ocfl-py (MIT), con versión fija y hash verificado (`pip install --require-hashes`). Revisa los objetos con un programa ajeno, porque un error nuestro al escribir y al revisar pasaría sin verse.
+
+### Commits del paso 5
+
+1. `docs(architecture): plan step 5 storage and text`, con esta sección.
+2. `feat(storage): add the files and page text schema`
+3. `feat(storage): read and write OCFL inventories`
+4. `feat(storage): write versions atomically`
+5. `feat(text): read PDF files in a separate process`
+6. `feat(storage): accept uploads with limits`
+7. `feat(text): extract the text of each page`
+8. `feat(storage): check the files every day`
+9. `feat(cli): add verify`
+10. `feat(status): report the files`
+11. `test(fuzz): cover inventories and file checks`
+12. `ci: validate the OCFL objects with ocfl-py`
+13. `docs(architecture): mark step 5 as done`, con el CI de los anteriores en verde.
+
+- **Pendiente del commit 7, PDF escaneado:** probar uno sin texto, para el estado `empty`. La medición no incluyó ninguno.
+
+### Pendientes de otros pasos
+
+- **Pendiente del paso 6, archivos:** unir `items` con los objetos, permisos y auditoría al agregar o quitar, acceso según el estado de la obra, metadatos dentro de OCFL para reconstruir sin la base, y borrado definitivo.
+- **Pendiente del paso 7, archivos:** subida y descarga, ajuste del tamaño máximo, límite de subidas por persona, ejecutar las tareas y mostrar a quien revisa el aviso de contenido activo.
+- **Pendiente de los pasos 7 y 9, PDF con contenido activo:** se descargan protegidos, con `Content-Disposition` y cabeceras que impidan ejecutarlos en el sitio.
+- **Pendiente del paso 8, texto:** crear la tarea `search.index` al terminar cada archivo, y la de los que ya tengan texto.
+- **Pendiente del paso 9, archivos:** nada oculto ni embargado llega al sitio público.
+- **Pendiente del paso 11, archivos:** que la base y los archivos del respaldo sean del mismo momento, y ejecutar la revisión completa al restaurar.
+- **Pendiente de la 0.2, archivos:** ClamAV y otros tipos de archivo.
+- **Pendiente, miniaturas de la ficha de la obra:** `pdf-extract` no dibuja páginas. El candidato es hayro (Rust puro, sin `unsafe`, Apache-2.0), probablemente en la 0.2 con el visor PDF, cuando esté más maduro.
+
 ## Riesgos por plataforma
 
 Problemas conocidos de cada sistema que pueden romper la instalación o el uso. Cada uno se resuelve dentro del orden de construcción, sin una etapa aparte.
@@ -1624,7 +1842,7 @@ Cada paso deja algo que funciona y se puede probar antes del siguiente. Desde el
 | S3 | Fuzzing de la configuración | Hecho: tres objetivos de la configuración (`config_toml`, `config_set` y `database_url`) en el crate `fuzz/`, que corren en el CI en cada push y cada domingo; corpus en la caché del CI; cargo-deny también para `fuzz/`; nightly y cargo-fuzz solo en el CI (ver "S3 · Fuzzing con cargo-fuzz") |
 | 3 | `auth`, con `admin create` y `admin reset` | Hecho: super admin, sesiones, roles y 2FA en el núcleo, con las preguntas del super admin en `init`, `admin create`, `admin reset` y el resumen de cuentas en `status` (hasta `a11fe94`). Cumple sus controles ASVS nivel 2 de V6, V7, V8, V11 y V16 (ver "Controles ASVS 5.0.0"): los "Cumple (P7)" se vuelven a marcar en el paso 7, 16.3.4 queda para el paso 7, y 16.4.3 y la rotación de la clave (11.2.2) quedan para S5. Los lints `unwrap_used`, `expect_used`, `indexing_slicing` y los cinco `cast_*` ya están en `deny`, y el grupo `pedantic` en `warn` (ver "Seguridad"). Las contraseñas tienen un tipo propio (ver "Contraseñas en memoria"). Las pruebas de `tests/cli/` comparten la ayuda `super_admin`; la de `mfa_required.rs` (sin empezar los días de gracia) y `add_super_admin` de `consola.rs` (otro programa de prueba) se quedan aparte a propósito. `auth/` está ordenado en `credentials/`, `second_factor/`, `sign_in/` y `access/`; `keys.rs` y `admin.rs` quedan en la raíz, y las rutas públicas no cambian |
 | 4 | `module` y `jobs` | Hecho el 30 de diciembre de 2026 (hasta `394c068`): cola con trabajadores y tareas periódicas, `trait Module` con su registro, migraciones de cada módulo, activar y desactivar con `modules.manage`, y la cola y los módulos en `ateneo status`. Controles ASVS nivel 2 de V8, V13 y V16 revisados (ver "Controles ASVS 5.0.0 del paso 4"): 13.2.1, 13.2.2 y 13.3.1 quedan para S5; 13.2.5, 13.4.2 a 13.4.5 y 16.3.4, para el paso 7, y 13.4.1, para el paso D. Nadie ejecuta la cola hasta el paso 7, cuando llega el servidor; lo que falta conectar está en cada "Pendiente del paso 7" de "Módulos y cola (paso 4)" |
-| 5 | `storage` y `text` | Archivos en OCFL y texto de cada página en `file_texts`. Nombres internos seguros, rutas cortas, reintentos y verificación al renombrar, y aviso de rutas largas en `status` |
+| 5 | `storage` y `text` | Archivos en OCFL, texto de cada página en `file_texts`, revisión diaria y `ateneo verify`. Nombres internos seguros, rutas cortas, reintentos y verificación al renombrar, y aviso de rutas largas en `status` |
 | 6 | `items` y `ark` | Obras con su ARK y su resolución |
 | 7 | API y panel | Panel incluido en el binario, depósito desde el panel. API en `/api/v1`, igual en `localhost` y en el dominio, cambio de dominio con redirección, candado del servidor, aviso de versión nueva y modo de prueba |
 | S4 | OWASP ZAP | Trabajo `zap` en el CI contra la API y el panel; se amplía al sitio público en el paso 9 |
