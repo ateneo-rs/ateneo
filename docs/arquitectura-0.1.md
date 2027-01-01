@@ -1635,6 +1635,22 @@ Este paso guarda los archivos de cada obra en OCFL, rechaza lo que no es un PDF 
 - **Permisos:** la carpeta de datos es solo de la cuenta de Ateneo, con las mismas reglas de "Permisos de `ateneo.toml`". Está fuera de cualquier carpeta que se publique.
 - **Crear la carpeta:** Ateneo la crea solo si no existe y la base no tiene archivos. Si los tiene, es un error crítico: puede faltar montar el disco.
 
+### Inventarios
+
+Ateneo escribe OCFL 1.1 válido, pero solo lee lo que él mismo escribe. Un objeto válido de otro programa puede ser rechazado; si algún día se importan, habrá que ampliar la lectura.
+
+- **Nombres:** 32 caracteres hexadecimales al azar, un punto y una extensión de 1 a 10 caracteres, solo minúsculas sin tilde ni eñe (`a` a `z`) y números. La ruta de contenido es `vN/content/<nombre>`, y la ruta lógica es ese mismo nombre.
+- **Nunca el nombre original:** tampoco en la ruta lógica. El original va solo en la base.
+- **`message`:** siempre uno de estos textos, según el cambio: `Create the object`, `Add files`, `Remove files` o `Add and remove files`. Nunca lleva títulos ni datos de la obra, porque el inventario es permanente.
+- **`user`:** siempre `Ateneo` y la dirección del proyecto, nunca una persona. Quién hizo el cambio queda en la base.
+- **Lo que se acepta al leer nunca se quita:** una versión nueva de Ateneo puede agregar direcciones de `user` o textos de `message`, pero sigue aceptando todos los anteriores. Si no, los inventarios ya guardados quedarían ilegibles. Al escribir se usa siempre la dirección actual.
+- **Un archivo quitado no vuelve:** cada versión solo tiene archivos de la anterior o agregados en ella. Si se sube otra vez el mismo contenido, se guarda con otro nombre.
+- **`created`:** en UTC y con segundos, como `2026-12-31T14:13:20Z`.
+- **Se rechaza,** aunque la norma lo admita: `sha256`, sumas en mayúscula, versiones como `v0001`, otro `contentDirectory` y `fixity`, que Ateneo no comprueba. También las claves desconocidas, que la norma prohíbe, y las repetidas.
+- **Límites:** 4 MiB por inventario, 1 KiB por archivo `.sha512`, y 1000 versiones y 1000 archivos por objeto, contando el historial. Son los mismos al leer y al escribir.
+- **Orden al leer:** tamaño, suma, JSON y reglas. Los errores son códigos fijos, sin rutas ni datos.
+- **Pendiente antes de cambiar la dirección del proyecto:** antes de agregar otra a `KNOWN_ADDRESSES`, guardar la dirección de cada versión, para conservarla al reescribir el inventario. Hoy todas las versiones se escriben con la actual, y la norma recomienda no cambiar la de las anteriores (sección 3.7, aviso W011).
+
 ### Cómo se escribe sin dejar nada a medias
 
 1. El archivo llega por partes a `temporal/`, contando los bytes y calculando la suma. Si pasa del límite, se corta y se borra.

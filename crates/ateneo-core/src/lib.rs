@@ -8,4 +8,5 @@ pub mod db;
 pub mod install;
 pub mod jobs;
 pub mod module;
+pub mod ocfl;
 pub mod settings;
