@@ -107,6 +107,10 @@ impl Inventory {
         Ok(Written { inventory, sidecar })
     }
 
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+
     pub fn head(&self) -> u32 {
         self.versions
             .last_key_value()
@@ -121,6 +125,32 @@ impl Inventory {
             };
             (path, &stored.checksum)
         })
+    }
+
+    pub fn current(&self) -> impl Iterator<Item = &ContentName> {
+        self.versions
+            .last_key_value()
+            .into_iter()
+            .flat_map(|(_, version)| &version.files)
+    }
+
+    pub fn removed_in(&self, name: &ContentName) -> Option<u32> {
+        let added = self.content.get(name)?.version;
+        self.versions
+            .range(added..)
+            .find(|(_, version)| !version.files.contains(name))
+            .map(|(number, _)| *number)
+    }
+
+    pub(super) fn continues(&self, previous: &Self) -> bool {
+        let head = previous.head();
+        let content = self
+            .content
+            .iter()
+            .filter(|(_, stored)| stored.version <= head);
+        self.id == previous.id
+            && self.versions.range(..=head).eq(&previous.versions)
+            && content.eq(&previous.content)
     }
 
     pub(super) fn store(

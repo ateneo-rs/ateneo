@@ -48,7 +48,7 @@ pub struct ContentPath {
 }
 
 impl ContentPath {
-    pub(super) fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         let (version, name) = text.split_once("/content/")?;
         Some(Self {
             version: parse_version(version)?,

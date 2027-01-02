@@ -5,8 +5,8 @@ use sha2::{Digest, Sha256};
 
 use super::hex::Hex;
 
-const TUPLE_SIZE: usize = 3;
-const TUPLES: usize = 3;
+pub(super) const TUPLE_SIZE: usize = 3;
+pub(super) const TUPLES: usize = 3;
 
 pub fn object_path(id: &str) -> String {
     let digest = Hex(&Sha256::digest(id)).to_string();

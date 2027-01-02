@@ -10,3 +10,4 @@ pub mod jobs;
 pub mod module;
 pub mod ocfl;
 pub mod settings;
+pub mod storage;

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 #[cfg(windows)]
-mod acl;
+pub(crate) mod acl;
 mod error;
 mod file;
 mod url;

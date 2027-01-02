@@ -1633,7 +1633,8 @@ Este paso guarda los archivos de cada obra en OCFL, rechaza lo que no es un PDF 
 - **Nombres:** los pone Ateneo. El original se guarda solo en la base y nunca forma parte de una ruta.
 - **Quitar un archivo** crea una versión nueva, y el anterior sigue en el historial.
 - **Permisos:** la carpeta de datos es solo de la cuenta de Ateneo, con las mismas reglas de "Permisos de `ateneo.toml`". Está fuera de cualquier carpeta que se publique.
-- **Crear la carpeta:** Ateneo la crea solo si no existe y la base no tiene archivos. Si los tiene, es un error crítico: puede faltar montar el disco.
+- **Carpeta de datos:** `objetos/` es la raíz OCFL, con `0=ocfl_1.1`, `ocfl_layout.json` y la configuración de la extensión 0004. `temporal/` y `escritura.lock` van al lado, porque la norma no admite otras carpetas dentro de la raíz (sección 4.1).
+- **Crear la carpeta:** Ateneo la crea solo si no existe o está vacía, como un volumen nuevo de Docker, y la base no tiene objetos. Si los tiene, es un error crítico: puede faltar montar el disco. Si tiene contenido ajeno, no se toca. Los permisos se ponen solo en lo que crea Ateneo.
 
 ### Inventarios
 
@@ -1655,14 +1656,22 @@ Ateneo escribe OCFL 1.1 válido, pero solo lee lo que él mismo escribe. Un obje
 
 1. El archivo llega por partes a `temporal/`, contando los bytes y calculando la suma. Si pasa del límite, se corta y se borra.
 2. Se comprueba que sea un PDF.
-3. La versión se arma completa en `temporal/`, que debe estar en el mismo disco que `objetos/`, y se fuerza su escritura.
-4. Con la fila del objeto bloqueada en la base, la versión se mueve a su lugar con un cambio de nombre.
-5. Si la obra ya tenía archivos, se reemplaza después el inventario principal.
-6. Se vuelve a leer lo escrito y se compara la suma. La base se confirma al final.
+3. Se bloquea la fila del objeto en la base y después se toma `escritura.lock`. Recién entonces se leen los archivos vigentes según la base.
+4. Si la escritura anterior quedó a medias, se termina.
+5. La versión se arma completa en `temporal/`, que debe estar en el mismo disco que `objetos/`, y se fuerza su escritura. Su número y su inventario solo son seguros con los dos bloqueos.
+6. La versión se mueve a su lugar con un solo cambio de nombre. La primera vez se mueve el objeto entero, con las carpetas que le falten, para no dejar ninguna vacía.
+7. Si la obra ya tenía archivos, se reemplaza después el inventario principal.
+8. Se vuelve a leer lo escrito y se compara la suma. La base se confirma al final.
 
-- **Archivo ocupado en Windows:** el antivirus puede tenerlo abierto. Se reintenta con espera creciente, hasta unos 10 segundos, y después se da un error claro.
-- **Corte antes del punto 4:** queda basura en `temporal/`, que se borra a las 24 horas.
-- **Corte entre el 4 y el 5:** la versión ya está completa, y la siguiente escritura termina el inventario.
+- **`escritura.lock`:** si se corta la conexión con la base o se cancela la petición, PostgreSQL suelta la fila, pero el disco puede seguir trabajando. Este bloqueo evita que otro escritor entre antes. Es uno para todo el almacén, se espera hasta 30 segundos y el sistema lo suelta si el proceso muere.
+- **El estado actual es el de la base:** la versión nueva conserva solo los archivos que la base tiene como vigentes. Lo que dejó una subida que no se confirmó, en una o en varias versiones seguidas, sale del estado. Si no, al reconstruir o exportar sin la base aparecería un archivo que nunca se aceptó. Sigue en el historial y no se borra.
+- **Archivo quitado en el disco, pero no en la base:** quitarlo otra vez no crea otra versión; se guarda aquella en que salió. Mientras tanto no se puede agregar nada a esa obra (`removed_file`), porque un archivo quitado no vuelve.
+- **Disco atrasado respecto de la base, u objeto dañado:** no se escribe nada. Solo se termina una escritura si el inventario principal es idéntico al de una versión anterior y el contenido nuevo tiene sus sumas correctas.
+- **Forzar la escritura en Windows:** archivos y carpetas, con `FlushFileBuffers`. Microsoft no garantiza la secuencia completa ante un corte de luz, así que un cambio perdido se detecta en la escritura siguiente.
+- **Enlaces:** nunca se siguen enlaces simbólicos ni junctions dentro de la carpeta de datos. La propia carpeta sí puede ser un enlace.
+- **Archivo ocupado en Windows:** el antivirus puede tenerlo abierto. Se reintenta con espera creciente, hasta 10 segundos en total al recibir el contenido y otros 10 al escribir la versión, y después se da un error claro.
+- **Corte antes del punto 6:** queda basura en `temporal/`, que se borra a las 24 horas.
+- **Corte entre el 6 y el 7:** la versión ya está completa, y la siguiente escritura termina el inventario.
 - **Corte antes de confirmar la base:** queda un archivo sobrante. Se avisa y nunca se borra solo, porque puede ser válido si se restauró una base más antigua.
 
 ### Qué se acepta
@@ -1794,6 +1803,8 @@ Los textos salen de la misma fuente que los del paso 3. Van todos los de nivel 1
 12. `ci: validate the OCFL objects with ocfl-py`
 13. `docs(architecture): mark step 5 as done`, con el CI de los anteriores en verde.
 
+- **Pendiente del commit 6, archivo quitado solo en el disco:** cuando `write` dé `removed_file`, terminar el borrado en la base, con `removed_in` igual a la versión del disco y en la misma transacción, para que se arregle solo.
+- **Pendiente del commit 6, disco y tokio:** `Storage::draft()`, `Draft::add` y soltar un `Draft` tocan el disco, así que quien los use debe hacerlo dentro de `spawn_blocking`.
 - **Pendiente del commit 7, PDF escaneado:** probar uno sin texto, para el estado `empty`. La medición no incluyó ninguno.
 
 ### Pendientes de otros pasos

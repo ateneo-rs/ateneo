@@ -3,13 +3,14 @@
 
 #![expect(
     unsafe_code,
-    reason = "calls the Windows security APIs for the ACL of ateneo.toml"
+    reason = "calls the Windows security APIs for the ACL of ateneo.toml and the data folder"
 )]
 
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::mem::{size_of, zeroed};
 use std::os::windows::ffi::OsStrExt;
+use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::ptr::{null, null_mut};
@@ -21,15 +22,17 @@ use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, GetNamedSecurityInfoW, SE_FILE_OBJECT, SetSecurityInfo,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, ACL_REVISION, ACL_SIZE_INFORMATION, AclSizeInformation,
-    AddAccessAllowedAce, CopySid, CreateWellKnownSid, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
-    GetAclInformation, GetLengthSid, GetTokenInformation, InitializeAcl, LookupAccountSidW,
+    ACCESS_ALLOWED_ACE, ACE_FLAGS, ACE_HEADER, ACL, ACL_REVISION, ACL_SIZE_INFORMATION,
+    AclSizeInformation, AddAccessAllowedAceEx, CONTAINER_INHERIT_ACE, CopySid, CreateWellKnownSid,
+    DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation, GetLengthSid,
+    GetTokenInformation, InitializeAcl, LookupAccountSidW, OBJECT_INHERIT_ACE,
     PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SECURITY_MAX_SID_SIZE,
     TOKEN_QUERY, TOKEN_USER, TokenUser, WELL_KNOWN_SID_TYPE, WinBuiltinAdministratorsSid,
     WinLocalSystemSid,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ALL_ACCESS, FILE_READ_ATTRIBUTES, FILE_READ_DATA, GetVolumeInformationByHandleW, WRITE_DAC,
+    FILE_ALL_ACCESS, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_READ_ATTRIBUTES, FILE_READ_DATA, GetVolumeInformationByHandleW, WRITE_DAC,
 };
 use windows_sys::Win32::System::SystemServices::{
     ACCESS_ALLOWED_ACE_TYPE, ACCESS_DENIED_ACE_TYPE, FILE_PERSISTENT_ACLS,
@@ -184,6 +187,18 @@ fn trusted() -> io::Result<[Sid; 3]> {
 }
 
 pub fn protect(file: &File) -> io::Result<()> {
+    protect_with(file, 0)
+}
+
+pub fn protect_folder(path: &Path) -> io::Result<()> {
+    let folder = OpenOptions::new()
+        .access_mode(ACCESS)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    protect_with(&folder, OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE)
+}
+
+fn protect_with(file: &File, inherit: ACE_FLAGS) -> io::Result<()> {
     let handle = file.as_raw_handle();
     let mut flags = 0;
     if unsafe {
@@ -217,7 +232,10 @@ pub fn protect(file: &File) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     for sid in &sids {
-        if unsafe { AddAccessAllowedAce(acl, ACL_REVISION, FILE_ALL_ACCESS, sid.as_psid()) } == 0 {
+        if unsafe {
+            AddAccessAllowedAceEx(acl, ACL_REVISION, inherit, FILE_ALL_ACCESS, sid.as_psid())
+        } == 0
+        {
             return Err(io::Error::last_os_error());
         }
     }
